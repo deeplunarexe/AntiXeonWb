@@ -124,27 +124,137 @@
       .filter(Boolean);
 
     selectedBtn.disabled = true;
-    selectedBtn.innerText = `⏳ Анализ ${cards.length} выбранных товаров...`;
-
-    const parsedItems = cards.map((card, index) => extractCardData(card, index));
+    selectedBtn.innerText = `👁️ Анализ обложек ${cards.length} шт...`;
 
     try {
-      const results = await analyzeBatchWithGemini(parsedItems, apiKey);
+      await Promise.all(
+        cards.map(async (cardElement, index) => {
+          const itemData = await extractCardData(cardElement, index);
+          const imgEl = cardElement.querySelector('img');
+          const base64Img = await getImageBase64(imgEl);
 
-      cards.forEach((cardElement, idx) => {
-        cardElement.dataset.antiScamAnalyzed = "true";
-        const result = results[idx] || { statusCode: '2', explanation: 'Всё честно' };
-        injectBadgeOnCard(cardElement, result);
-      });
+          let result;
+          if (base64Img) {
+            result = await analyzeSelectedWithGeminiVision(itemData, base64Img, apiKey);
+          } else {
+            const batchRes = await analyzeBatchWithGemini([itemData], apiKey);
+            result = batchRes[0] || { statusCode: '2', explanation: 'Всё честно' };
+          }
+
+          cardElement.dataset.antiScamAnalyzed = "true";
+          injectBadgeOnCard(cardElement, result);
+        })
+      );
 
       selectedCircles.forEach(circle => circle.classList.remove('selected'));
       updateSelectedButtonState();
 
-      document.getElementById('panel-status-text').innerText = `✅ Выбранные ${cards.length} товаров успешно проверены!`;
+      document.getElementById('panel-status-text').innerText = `✅ Выбранные ${cards.length} товаров проверены по фото обложки и тексту!`;
     } catch (err) {
       document.getElementById('panel-status-text').innerText = `Ошибка анализа: ${err.message || 'Запрос отклонен'}`;
       selectedBtn.disabled = false;
       updateSelectedButtonState();
+    }
+  }
+
+  async function getImageBase64(imgElement) {
+    if (!imgElement) return null;
+    try {
+      const src = imgElement.src || imgElement.currentSrc || imgElement.getAttribute('data-src') || '';
+      if (!src) return null;
+
+      if (imgElement.complete && imgElement.naturalWidth > 0) {
+        const canvas = document.createElement('canvas');
+        canvas.width = imgElement.naturalWidth;
+        canvas.height = imgElement.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(imgElement, 0, 0);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        if (dataUrl && dataUrl.includes(',')) {
+          return dataUrl.split(',')[1];
+        }
+      }
+
+      const res = await fetch(src);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const base64 = reader.result && typeof reader.result === 'string' ? reader.result.split(',')[1] : null;
+          resolve(base64);
+        };
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function analyzeSelectedWithGeminiVision(item, base64Image, apiKey) {
+    const liveRates = await getLiveCurrencyRates();
+    const prompt = `
+Ты — строго критический эксперт по анти-скаму ПК и ноутбуков на маркетплейсах.
+ПЕРЕД ТОБОЙ ИЗОБРАЖЕНИЕ ОБЛОЖКИ ТОВАРА И ЕГО ТЕКСТОВЫЕ ДАННЫЕ.
+
+АКТУАЛЬНЫЕ КУРСЫ ВАЛЮТ: ${liveRates}
+
+ВНИМАТЕЛЬНО ИЗУЧИ ИЗОБРАЖЕНИЕ КАРТОЧКИ (ТЕКСТ НА ПОСТЕРЕ И БАННЕРЕ):
+1. ВНИМАТЕЛЬНО ВЧИТАЙСЯ ВО ВСЕ НАДПИСИ НА КАРТИНКЕ, ОСОБЕННО ТЕКСТ В СКОБКАХ "(...)", МЕЛКИЙ ШРИФТ ИЛИ ПРИМЕЧАНИЯ!
+2. Если на картинке написано "Intel i7-9700", "Core i7", "i9", а рядом или в скобках написано "(Xeon E5-2673V3)", "(Xeon...)", "(аналог i7)" — ЭТО 100% 🔴 СТАТУС 1 (ОБМАН И ВВЕДЕНИЕ В ОШИБКУ)!
+3. Причина должна быть: "Обман: на изображении обложки под видом Intel i7-9700 в скобках скрыт старый серверный Xeon E5-2673V3."
+4. Проверь адекватность цены: Указанная цена: ${item.price}. Сверь с реальной рыночной стоимостью.
+
+ДАННЫЕ ТОВАРА:
+Заголовок: ${item.title}
+Цена: ${item.price}
+Параметры: ${item.specs}
+
+Верни отформатированный JSON строго вида:
+{ "status": "1", "reason": "Обман: на изображении товара под видом Intel i7-9700 в скобках скрыт старый серверный Xeon E5-2673V3." }
+    `.trim();
+
+    const parts = [{ text: prompt }];
+    if (base64Image) {
+      parts.push({
+        inlineData: {
+          mimeType: 'image/jpeg',
+          data: base64Image
+        }
+      });
+    }
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: {
+            responseMimeType: 'application/json'
+          }
+        })
+      }
+    );
+
+    if (!response.ok) {
+      const errData = await response.json();
+      throw new Error(errData.error?.message || `HTTP error ${response.status}`);
+    }
+
+    const responseData = await response.json();
+    const rawText = responseData.candidates[0].content.parts[0].text.trim();
+
+    try {
+      const parsed = JSON.parse(rawText);
+      return {
+        statusCode: String(parsed.status || '2'),
+        explanation: parsed.reason || 'Всё честно'
+      };
+    } catch (e) {
+      return { statusCode: '2', explanation: 'Всё честно' };
     }
   }
 
@@ -176,7 +286,7 @@
     startBtn.innerText = `⏳ Идет анализ ${currentChunk.length} шт...`;
     document.getElementById('panel-status-text').innerText = `Идет сканирование ${currentChunk.length} карточек...`;
 
-    const parsedItems = currentChunk.map((card, index) => extractCardData(card, index));
+    const parsedItems = await Promise.all(currentChunk.map((card, index) => extractCardData(card, index)));
 
     try {
       const results = await analyzeBatchWithGemini(parsedItems, apiKey);
@@ -231,7 +341,7 @@
       const promiseResults = await Promise.all(
         chunks.map(async (chunk) => {
           if (isStopRequested) return { chunk, results: [] };
-          const parsedItems = chunk.map((card, index) => extractCardData(card, index));
+          const parsedItems = await Promise.all(chunk.map((card, index) => extractCardData(card, index)));
           const results = await analyzeBatchWithGemini(parsedItems, apiKey);
           return { chunk, results };
         })
@@ -335,7 +445,12 @@ ${liveRates}
 СТРОГИЕ ПРАВИЛА ВЫБОРА СТАТУСА:
 
 🔴 "status": "1" (КРАСНЫЙ — ОБМАН ИЛИ МАРКЕТИНГОВАЯ УЛОВКА):
-- Поддельный i7/i9, серверный Xeon под видом Core i7, фейковый SSD, либо полное скрытие модели процессора.
+1. КРИТИЧЕСКАЯ УЛОВКА С ТЕКСТОМ В СКОБКАХ "(...)" ИЛИ АНАЛОГАМИ:
+   - ВНИМАТЕЛЬНО ИЗУЧАЙ ЛЮБОЙ ТЕКСТ В СКОБКАХ "(...)", КУРСИВЕ ИЛИ ВТОРОСТЕПЕННЫХ ПРИМЕЧАНИЯХ!
+   - Продавцы часто пишут крупно "Intel i7-9700", "Core i7", "i9", а сразу в скобках или мелким шрифтом дописывают "(Xeon E5-2673V3)", "(Xeon E5 2680v4)", "(аналог i7)", "(эквивалент i7)".
+   - ЕСЛИ В ТЕКСТЕ ИЛИ В СКОБКАХ РЯДОМ С "i7" / "i9" УКАЗАН ЛЮБОЙ XEON, CELERON ИЛИ N95 — ЭТО 100% 🔴 СТАТУС 1 (ОБМАН)!
+   - В reason ОБЯЗАТЕЛЬНО пиши: "Обман: под видом Intel i7-9700 в скобках скрыт старый серверный Xeon E5-2673V3."
+2. Поддельный i7/i9, серверный Xeon под видом Core i7 (включая скобки "(...)"), фейковый SSD, либо полное скрытие модели процессора.
 
 🟡 "status": "3" (ЖЕЛТЫЙ — СИЛЬНЫЙ ОВЕРПРАЙС ИЛИ УСТАРЕВШЕЕ ЖЕЛЕЗО):
 1. Железо указано честно, НО ЦЕНА ЗАВЫШЕНА БОЛЕЕ ЧЕМ НА 25-30% от нормального рынка!
@@ -350,7 +465,7 @@ ${itemsFormatted}
 
 Верни отформатированный массив JSON строго такого вида:
 [
-  { "id": 1, "status": "3", "reason": "Оверпрайс: цена 720 846 ₸ за Ryzen 5 5500 + RTX 5060 Ti завышена. Реальная рыночная цена ПК ~450 000 ₸." },
+  { "id": 1, "status": "1", "reason": "Обман: под видом Intel i7-9700 в скобках скрыт старый серверный Xeon E5-2673V3." },
   { "id": 2, "status": "2", "reason": "Всё честно: ПК на i5-12400F и RTX 4060 за 380 000 ₸ — адекватная цена." }
 ]
     `.trim();
@@ -395,7 +510,84 @@ ${itemsFormatted}
     return results;
   }
 
-  function extractCardData(cardElement, index) {
+  function getWbNmId(cardElement) {
+    const attrId = cardElement.getAttribute('data-card-id') || 
+                   cardElement.getAttribute('data-popup-nm-id') || 
+                   cardElement.getAttribute('data-nm-id') ||
+                   cardElement.dataset.cardId || 
+                   cardElement.dataset.popupNmId;
+    if (attrId && /^\d+$/.test(attrId)) return attrId;
+
+    const elId = cardElement.id || '';
+    const idMatch = elId.match(/\d+/);
+    if (idMatch && idMatch[0].length >= 6) return idMatch[0];
+
+    const link = cardElement.querySelector('a[href*="/catalog/"]');
+    if (link && link.href) {
+      const match = link.href.match(/\/catalog\/(\d+)/);
+      if (match) return match[1];
+    }
+    return null;
+  }
+
+  function getBasketNum(nmId) {
+    const vol = Math.floor(nmId / 100000);
+    if (vol >= 0 && vol <= 143) return "01";
+    if (vol >= 144 && vol <= 287) return "02";
+    if (vol >= 288 && vol <= 431) return "03";
+    if (vol >= 432 && vol <= 719) return "04";
+    if (vol >= 720 && vol <= 1007) return "05";
+    if (vol >= 1008 && vol <= 1061) return "06";
+    if (vol >= 1062 && vol <= 1170) return "07";
+    if (vol >= 1171 && vol <= 1341) return "08";
+    if (vol >= 1342 && vol <= 1647) return "09";
+    if (vol >= 1648 && vol <= 1827) return "10";
+    if (vol >= 1828 && vol <= 2079) return "11";
+    if (vol >= 2080 && vol <= 2331) return "12";
+    if (vol >= 2332 && vol <= 2583) return "13";
+    if (vol >= 2584 && vol <= 2835) return "14";
+    if (vol >= 2836 && vol <= 3087) return "15";
+    if (vol >= 3088 && vol <= 3339) return "16";
+    if (vol >= 3340 && vol <= 3591) return "17";
+    return "18";
+  }
+
+  async function fetchWbCardSpecs(nmId) {
+    if (!nmId) return null;
+    try {
+      const vol = Math.floor(nmId / 100000);
+      const part = Math.floor(nmId / 1000);
+      const basket = getBasketNum(nmId);
+      const cdnUrl = `https://basket-${basket}.wbbasket.ru/vol${vol}/part${part}/${nmId}/info/ru/card.json`;
+
+      const cdnRes = await fetch(cdnUrl);
+      if (cdnRes.ok) {
+        const cdnJson = await cdnRes.json();
+        let cdnSpecs = [];
+        if (cdnJson.options) {
+          cdnJson.options.forEach(opt => cdnSpecs.push(`${opt.name}: ${opt.value}`));
+        } else if (cdnJson.grouped_options) {
+          cdnJson.grouped_options.forEach(g => {
+            g.options?.forEach(opt => cdnSpecs.push(`${opt.name}: ${opt.value}`));
+          });
+        }
+        return {
+          title: cdnJson.title || '',
+          description: cdnJson.description || '',
+          specsText: cdnSpecs.join('; ')
+        };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function extractCardData(cardElement, index) {
+    const nmId = getWbNmId(cardElement);
+    let wbDetail = null;
+    if (nmId && window.location.hostname.includes('wildberries')) {
+      wbDetail = await fetchWbCardSpecs(nmId);
+    }
+
     const brandText = cardElement.querySelector('.product-card__brand-name, .brand-name, .goods-card__brand')?.innerText.trim() || '';
     const nameText = cardElement.querySelector(
       '.product-card__name, .product-card__title, [data-widget="webProductHeading"], h1, a.product-card__link, .goods-card__title, [data-auto="snippet-title"], [data-zone-name="title"], h3, .product-card__link'
@@ -408,15 +600,26 @@ ${itemsFormatted}
       const alt = img.getAttribute('alt') || '';
       const title = img.getAttribute('title') || '';
       const aria = img.getAttribute('aria-label') || '';
-      return `${alt} ${title} ${aria}`.trim();
+      const src = img.getAttribute('src') || img.getAttribute('data-src') || '';
+      return `${alt} ${title} ${aria} ${src}`.trim();
     }).filter(Boolean).join(' ');
 
-    const extraParams = Array.from(cardElement.querySelectorAll('.product-card__tip, .product-card__params-wrap, .product-params__table, .product-page__details, [data-widget="webCharacteristics"], .collapsible__content, [data-zone-name="specifications"], [data-auto="product-specifications"]'))
+    const cardParams = Array.from(cardElement.querySelectorAll('.product-card__tip, .product-card__params-wrap, .product-params__table, .product-page__details, [data-widget="webCharacteristics"], .collapsible__content, [data-zone-name="specifications"], [data-auto="product-specifications"]'))
       .map(el => el.innerText.trim())
       .filter(Boolean)
       .join(' | ');
 
-    let fullTitle = `${brandText} ${nameText}`.trim();
+    const globalParams = Array.from(document.querySelectorAll('.popup-specifications, .product-params, .product-params__table, .product-page__details, [data-widget="webCharacteristics"], [data-zone-name="specifications"], [data-auto="product-specifications"], .collapsible__content'))
+      .map(el => el.innerText.trim())
+      .filter(Boolean)
+      .join(' | ');
+
+    const domSpecs = `${cardParams} | МОДАЛЬНЫЕ ТТХ: ${globalParams}`.trim();
+    const wbApiSpecs = wbDetail ? `ОФИЦИАЛЬНАЯ ТАБЛИЦА WB (Артикул ${nmId}): ${wbDetail.specsText} | ОПИСАНИЕ: ${wbDetail.description}` : '';
+
+    const extraParams = `${wbApiSpecs} | ${domSpecs}`.trim();
+
+    let fullTitle = wbDetail?.title || `${brandText} ${nameText}`.trim();
     if (!fullTitle || fullTitle.length < 5) {
       fullTitle = innerText.slice(0, 200);
     }
@@ -425,15 +628,15 @@ ${itemsFormatted}
       '.price-block__final-price, .price-block__wallet-price, .product-card__price, [data-widget="webPrice"], .price__lower-price, ins.lower-price, [data-auto="snippet-price-current"], [data-zone-name="price"], span[data-auto="main-price"], .price-block__price'
     )?.innerText.trim() || '';
 
-    const combinedSpecs = `${imgMetadata} | ${extraParams} | ${innerText}`.replace(/\s+/g, ' ').trim();
+    const combinedSpecs = `${imgMetadata} | ХАРАКТЕРИСТИКИ И ОПИСАНИЕ: ${extraParams} | ТЕКСТ: ${innerText}`.replace(/\s+/g, ' ').trim();
 
     return {
       id: index + 1,
       title: fullTitle.slice(0, 250),
-      imgTagsText: imgMetadata.slice(0, 500),
+      imgTagsText: imgMetadata.slice(0, 700),
       price: priceText || 'Не распознана',
-      specs: combinedSpecs.slice(0, 800),
-      fullText: `${fullTitle} | Цена: ${priceText} | Данные: ${combinedSpecs}`.slice(0, 1500)
+      specs: combinedSpecs.slice(0, 1200),
+      fullText: `${fullTitle} | Цена: ${priceText} | Данные: ${combinedSpecs}`.slice(0, 1800)
     };
   }
 
