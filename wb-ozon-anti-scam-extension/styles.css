@@ -238,3 +238,77 @@
   from { opacity: 0; transform: translateY(20px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+.anti-scam-honest-card {
+  position: relative !important;
+  z-index: 100 !important;
+  border: 2px solid #22c55e !important;
+  border-radius: 12px !important;
+  animation: float3DForward 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards !important;
+  transition: transform 0.4s ease, box-shadow 0.4s ease !important;
+}
+
+.anti-scam-honest-card-settled {
+  border: 2px solid #22c55e !important;
+  border-radius: 12px !important;
+  animation: solitaireDeal 0.5s cubic-bezier(0.25, 1, 0.5, 1) forwards !important;
+  box-shadow: 0 0 18px rgba(34, 197, 94, 0.4), 0 6px 16px rgba(0, 0, 0, 0.2) !important;
+}
+
+.anti-scam-card-hidden {
+  display: none !important;
+}
+
+.anti-scam-card-fading {
+  animation: fade3DOut 0.45s cubic-bezier(0.4, 0, 0.2, 1) forwards !important;
+  pointer-events: none !important;
+}
+
+@keyframes float3DForward {
+  0% {
+    transform: perspective(1000px) translateZ(0px) scale(1);
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+  }
+  60% {
+    transform: perspective(1000px) translateZ(60px) scale(1.08);
+    box-shadow: 0 30px 50px rgba(34, 197, 94, 0.5), 0 0 35px rgba(34, 197, 94, 0.7);
+  }
+  100% {
+    transform: perspective(1000px) translateZ(45px) scale(1.06);
+    box-shadow: 0 25px 40px rgba(34, 197, 94, 0.45), 0 0 25px rgba(34, 197, 94, 0.6);
+  }
+}
+
+@keyframes solitaireDeal {
+  0% {
+    transform: perspective(1000px) translateZ(45px) translateY(-20px) scale(1.06);
+    box-shadow: 0 25px 40px rgba(34, 197, 94, 0.45), 0 0 25px rgba(34, 197, 94, 0.6);
+  }
+  60% {
+    transform: perspective(1000px) translateZ(10px) translateY(3px) scale(1.02);
+  }
+  100% {
+    transform: perspective(1000px) translateZ(0px) translateY(0px) scale(1);
+    box-shadow: 0 0 18px rgba(34, 197, 94, 0.4), 0 6px 16px rgba(0, 0, 0, 0.2);
+  }
+}
+
+@keyframes fade3DOut {
+  0% {
+    opacity: 1;
+    transform: perspective(1000px) translateZ(0px) scale(1);
+    max-height: 600px;
+  }
+  50% {
+    opacity: 0.4;
+    transform: perspective(1000px) translateZ(-60px) scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: perspective(1000px) translateZ(-120px) scale(0.7);
+    max-height: 0;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden !important;
+  }
+}

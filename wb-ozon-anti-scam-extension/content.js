@@ -148,12 +148,14 @@
 
       selectedCircles.forEach(circle => circle.classList.remove('selected'));
       updateSelectedButtonState();
+      updateFilterButtonState();
 
       document.getElementById('panel-status-text').innerText = `✅ Выбранные ${cards.length} товаров проверены по фото обложки и тексту!`;
     } catch (err) {
       document.getElementById('panel-status-text').innerText = `Ошибка анализа: ${err.message || 'Запрос отклонен'}`;
       selectedBtn.disabled = false;
       updateSelectedButtonState();
+      updateFilterButtonState();
     }
   }
 
@@ -258,6 +260,103 @@
     }
   }
 
+  let isHonestFilterActive = false;
+
+  function updateFilterButtonState() {
+    const allCards = getProductCardsOnPage();
+    const analyzedCards = allCards.filter(c => c.dataset.antiScamAnalyzed);
+    const btnContainer = document.getElementById('panel-btn-container');
+
+    if (!btnContainer) return;
+
+    let filterBtn = document.getElementById('anti-scam-filter-btn');
+
+    if (analyzedCards.length > 0) {
+      if (!filterBtn) {
+        filterBtn = document.createElement('button');
+        filterBtn.id = 'anti-scam-filter-btn';
+        filterBtn.className = 'panel-btn accent';
+        filterBtn.style.marginTop = '6px';
+        btnContainer.appendChild(filterBtn);
+      }
+      if (isHonestFilterActive) {
+        filterBtn.innerText = '🔄 Показать все товары';
+        filterBtn.className = 'panel-btn secondary';
+      } else {
+        filterBtn.innerText = '✨ Показать +- честные сборки';
+        filterBtn.className = 'panel-btn accent';
+      }
+      filterBtn.onclick = () => toggleHonestFilter(filterBtn);
+    } else {
+      if (filterBtn) {
+        filterBtn.remove();
+      }
+    }
+  }
+
+  function toggleHonestFilter(filterBtn) {
+    const allCards = getProductCardsOnPage();
+    const analyzedCards = allCards.filter(c => c.dataset.antiScamAnalyzed);
+
+    if (analyzedCards.length === 0) return;
+
+    isHonestFilterActive = !isHonestFilterActive;
+
+    if (isHonestFilterActive) {
+      filterBtn.innerText = '🔄 Показать все товары';
+      filterBtn.className = 'panel-btn secondary';
+
+      const honestCards = [];
+      const scamCards = [];
+
+      analyzedCards.forEach(card => {
+        const statusCode = card.dataset.antiScamStatus;
+        if (statusCode === '2' || statusCode === '3') {
+          honestCards.push(card);
+        } else {
+          scamCards.push(card);
+        }
+      });
+
+      honestCards.forEach((card, idx) => {
+        card.classList.remove('anti-scam-card-hidden', 'anti-scam-card-fading', 'anti-scam-honest-card-settled');
+        card.style.animationDelay = `${idx * 0.06}s`;
+        card.classList.add('anti-scam-honest-card');
+      });
+
+      scamCards.forEach(card => {
+        card.classList.add('anti-scam-card-fading');
+      });
+
+      setTimeout(() => {
+        scamCards.forEach(card => {
+          if (isHonestFilterActive) {
+            card.classList.add('anti-scam-card-hidden');
+          }
+        });
+
+        honestCards.forEach((card, idx) => {
+          card.classList.remove('anti-scam-honest-card');
+          void card.offsetWidth;
+          card.style.animationDelay = `${idx * 0.07}s`;
+          card.classList.add('anti-scam-honest-card-settled');
+        });
+      }, 500);
+
+      document.getElementById('panel-status-text').innerText = `✨ Найдено ${honestCards.length} +- честных сборок! Разложены как в Косынке.`;
+    } else {
+      filterBtn.innerText = '✨ Показать +- честные сборки';
+      filterBtn.className = 'panel-btn accent';
+
+      analyzedCards.forEach(card => {
+        card.style.animationDelay = '0s';
+        card.classList.remove('anti-scam-honest-card', 'anti-scam-honest-card-settled', 'anti-scam-card-hidden', 'anti-scam-card-fading');
+      });
+
+      document.getElementById('panel-status-text').innerText = `Показаны все товары на странице.`;
+    }
+  }
+
   function bindPanelButtons(apiKey) {
     cachedApiKey = apiKey;
     const startBtn = document.getElementById('anti-scam-start-btn');
@@ -268,6 +367,7 @@
       allBtn.onclick = () => processAllBatches(startBtn, allBtn, apiKey);
     }
     updateSelectedButtonState();
+    updateFilterButtonState();
   }
 
   async function processBatch(startBtn, allBtn, apiKey) {
@@ -299,6 +399,7 @@
 
       currentBatchOffset += currentChunk.length;
       document.getElementById('panel-status-text').innerText = `✅ Проверено еще ${currentChunk.length} карточек! (Всего на странице: ${allCards.length})`;
+      updateFilterButtonState();
     } catch (err) {
       document.getElementById('panel-status-text').innerText = `Ошибка: ${err.message || 'Запрос отклонен'}`;
     } finally {
@@ -328,13 +429,13 @@
       return;
     }
 
-    const BATCH_SIZE = 20;
+    const BATCH_SIZE = 5;
     const chunks = [];
     for (let i = 0; i < unanalyzed.length; i += BATCH_SIZE) {
       chunks.push(unanalyzed.slice(i, i + BATCH_SIZE));
     }
 
-    document.getElementById('panel-status-text').innerText = `⚡ Параллельный анализ ${unanalyzed.length} карточек (батчи по 20 штук)...`;
+    document.getElementById('panel-status-text').innerText = `⚡ Мультимодальный анализ ${unanalyzed.length} карточек с картинками (батчи по 5 штук)...`;
 
     try {
       let totalDone = 0;
@@ -358,6 +459,7 @@
 
       currentBatchOffset = totalDone;
       document.getElementById('panel-status-text').innerText = `✅ Все ${totalDone} карточек на этой странице успешно проверены!`;
+      updateFilterButtonState();
     } catch (err) {
       document.getElementById('panel-status-text').innerText = `Ошибка анализа: ${err.message || 'Запрос отклонен'}`;
     }
@@ -399,76 +501,137 @@
     return cachedRatesString;
   }
 
+  async function compressCardImageToBase64(imgElement) {
+    if (!imgElement) return null;
+    try {
+      const src = imgElement.src || imgElement.currentSrc || imgElement.getAttribute('data-src') || '';
+      if (!src || src.startsWith('data:image/svg')) return null;
+
+      if (imgElement.complete && imgElement.naturalWidth > 0) {
+        const canvas = document.createElement('canvas');
+        const MAX_SIZE = 360;
+        let width = imgElement.naturalWidth;
+        let height = imgElement.naturalHeight;
+        if (width > height) {
+          if (width > MAX_SIZE) {
+            height = Math.round((height * MAX_SIZE) / width);
+            width = MAX_SIZE;
+          }
+        } else {
+          if (height > MAX_SIZE) {
+            width = Math.round((width * MAX_SIZE) / height);
+            height = MAX_SIZE;
+          }
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(imgElement, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+        if (dataUrl && dataUrl.includes(',')) {
+          return dataUrl.split(',')[1];
+        }
+      }
+
+      const res = await fetch(src);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (!reader.result || typeof reader.result !== 'string') return resolve(null);
+          const tempImg = new Image();
+          tempImg.onload = () => {
+            const canvas = document.createElement('canvas');
+            const MAX_SIZE = 360;
+            let width = tempImg.width || 360;
+            let height = tempImg.height || 360;
+            if (width > height) {
+              if (width > MAX_SIZE) {
+                height = Math.round((height * MAX_SIZE) / width);
+                width = MAX_SIZE;
+              }
+            } else {
+              if (height > MAX_SIZE) {
+                width = Math.round((width * MAX_SIZE) / height);
+                height = MAX_SIZE;
+              }
+            }
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(tempImg, 0, 0, width, height);
+            const compressed = canvas.toDataURL('image/jpeg', 0.65);
+            resolve(compressed && compressed.includes(',') ? compressed.split(',')[1] : null);
+          };
+          tempImg.onerror = () => resolve(null);
+          tempImg.src = reader.result;
+        };
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+    } catch (e) {
+      return null;
+    }
+  }
+
   async function analyzeBatchWithGemini(items, apiKey) {
     const liveRates = await getLiveCurrencyRates();
+    const parts = [];
 
-    const itemsFormatted = items
-      .map(
-        (item, i) => `--- ТОВАР ID ${item.id} ---
-Текстовый заголовок: ${item.title || 'Без названия'}
-Указанная цена: ${item.price || 'Не найдена'}
-Теги картинок: ${item.imgTagsText || 'Нет тегов'}
-Таблица характеристик: ${item.specs || 'Не выделена отдельной таблицей'}
-Полный текст и описание: ${item.fullText || 'Не указан'}`
-      )
-      .join('\n\n');
-
-    const prompt = `
+    const systemPrompt = `
 Ты — строго критический эксперт по анти-скаму, ценообразованию и реальной рыночной стоимости железа ПК на Wildberries, Ozon и Яндекс Маркете.
+ПЕРЕД ТОБОЙ ${items.length} ТОВАРОВ. ДЛЯ КАЖДОГО ТОВАРА ПРЕДОСТАВЛЕН ТЕКСТ И ФОТО ОБЛОЖКИ-ПОСТЕРА.
 
 АКТУАЛЬНАЯ БАЗА СОВРЕМЕННОГО ЖЕЛЕЗА И КУРСЫ ВАЛЮТ (2025-2026 ГОД):
 ${liveRates}
-- ВИДЕОКАРТЫ NVIDIA RTX 50-СЕРИИ (Архитектура Blackwell) — СУЩЕСТВУЮТ И ЯВЛЯЮТСЯ ОФИЦИАЛЬНЫМ ФЛАГМАНСКИМ ПОКОЛЕНИЕМ NVIDIA 2025-2026 ГОДОВ:
-  * RTX 5090, RTX 5080, RTX 5070 Ti, RTX 5070, RTX 5060 Ti, RTX 5060, RTX 5050 — это СУЩЕСТВУЮЩИЕ И ЛЕГИТИМНЫЕ современные видеокарты! Не считай их фейками!
-  * RTX 40-серия (RTX 4090, 4080, 4070 Ti, 4070, 4060 Ti, 4060) и RTX 30-серия (3090, 3080, 3070, 3060) — также актуальные легитимные линейки.
-- ПРОЦЕССОРЫ INTEL И AMD:
-  * Intel Core Ultra 200 (Core Ultra 9 285K, Core Ultra 7 265K, Core Ultra 5 245K), Core 12-14 поколений (i9-14900K, i7-14700K, i5-14600K, i5-13400F, i5-12400F).
-  * AMD Ryzen 9000 (Ryzen 9 9950X, Ryzen 7 9800X3D, Ryzen 5 9600X), Ryzen 7000 (Ryzen 7 7800X3D, 7600) и Ryzen 5000 (Ryzen 7 5700X3D, Ryzen 5 5600).
 
-ОБЯЗАТЕЛЬНЫЙ АНАЛИЗ АДЕКВАТНОСТИ ЦЕНЫ (СВЕРКА С РЫНКОМ И ВАЛЮТОЙ):
-Текущие курсы валют: ${liveRates}
-Ориентируйся на РЕАЛЬНЫЕ рыночные цены готовых ПК (с учетом разумной наценки продавца 15-20%):
-
-1. БЮДЖЕТНЫЕ ПК (Ryzen 5 5500 / 5600, i5-12400F, i5-14400F + RTX 3060, RTX 4060, RTX 5060, RTX 5060 Ti, RX 580):
-   - Адекватная рыночная цена: 300,000 – 480,000 KZT (55,000 – 85,000 RUB / 600$ – 950$).
-   - КРИТИЧЕСКИЙ ОВЕРПРАЙС: Если цена выше 550,000 KZT / 100,000 RUB -> ЭТО 🟡 СТАТУС 3 (ОБЯЗАТЕЛЬНО СТАВЬ 🟡 ЖЕЛТЫЙ STATUS 3!).
-   - Пример из практики: ПК на Ryzen 5 5500 / i5-14400F + RTX 5060 / 5060 Ti за 700,000 – 770,000 KZT (130,000+ RUB) — это ОГРОМНЫЙ ОВЕРПРАЙС (+60% к рынку)! За это СТРОГО 🟡 STATUS 3!
-
-2. СРЕДНИЙ И ВЫСОКИЙ СЕГМЕНТ (Ryzen 7 7700X, 7800X3D, i5-13600K, i7-13700F + RTX 4070, RTX 5070, RTX 4070 Super):
-   - Адекватная рыночная цена: 650,000 – 900,000 KZT (120,000 – 165,000 RUB / 1300$ – 1800$).
-   - КРИТИЧЕСКИЙ ОВЕРПРАЙС: Если цена за ПК с RTX 5070 / 4070 превышает 1,000,000 KZT / 190,000 RUB -> ЭТО 🟡 СТАТУС 3!
-   - Пример из практики: ПК на Ryzen 7 7800X3D + RTX 5070 за 1,320,000 KZT (245,000 RUB) — это ДИКИЙ ОВЕРПРАЙС (+45% к реальной стоимости)! СТРОГО 🟡 STATUS 3!
-
-3. ТОП / ФЛАГМАНЫ (Ryzen 9 9950X, Core Ultra 9 + RTX 5080, RTX 5090, RTX 4090):
-   - Адекватная рыночная цена: 1,300,000 – 2,200,000 KZT (240,000 – 400,000 RUB).
-
-СТРОГИЕ ПРАВИЛА ВЫБОРА СТАТУСА:
+КРИТИЧЕСКИЕ ПРАВИЛА ЗРИТЕЛЬНОГО И ТЕКСТОВОГО АНАЛИЗА:
 
 🔴 "status": "1" (КРАСНЫЙ — ОБМАН ИЛИ МАРКЕТИНГОВАЯ УЛОВКА):
-1. КРИТИЧЕСКАЯ УЛОВКА С ТЕКСТОМ В СКОБКАХ "(...)" ИЛИ АНАЛОГАМИ:
-   - ВНИМАТЕЛЬНО ИЗУЧАЙ ЛЮБОЙ ТЕКСТ В СКОБКАХ "(...)", КУРСИВЕ ИЛИ ВТОРОСТЕПЕННЫХ ПРИМЕЧАНИЯХ!
-   - Продавцы часто пишут крупно "Intel i7-9700", "Core i7", "i9", а сразу в скобках или мелким шрифтом дописывают "(Xeon E5-2673V3)", "(Xeon E5 2680v4)", "(аналог i7)", "(эквивалент i7)".
-   - ЕСЛИ В ТЕКСТЕ ИЛИ В СКОБКАХ РЯДОМ С "i7" / "i9" УКАЗАН ЛЮБОЙ XEON, CELERON ИЛИ N95 — ЭТО 100% 🔴 СТАТУС 1 (ОБМАН)!
-   - В reason ОБЯЗАТЕЛЬНО пиши: "Обман: под видом Intel i7-9700 в скобках скрыт старый серверный Xeon E5-2673V3."
-2. Поддельный i7/i9, серверный Xeon под видом Core i7 (включая скобки "(...)"), фейковый SSD, либо полное скрытие модели процессора.
+1. ВНИМАТЕЛЬНО "ГЛАЗАМИ" РАСПОЗНАВАЙ ТЕКСТ НА ФОТО ПОСТЕРОВ И ОБЛОЖЕК:
+   - Ищи надписи: "CORE I7 (АНАЛОГ)", "i7 (аналог)", "i9 (аналог)", "эквивалент i7", "(Xeon E5...)", "(аналог i7)".
+   - ЕСЛИ НА КАРТИНКЕ ИЛИ В ТЕКСТЕ ЕСТЬ СЛОВО "АНАЛОГ" РЯДОМ С i7/i9 ИЛИ УКАЗАН XEON ИЛИ НЕТ КОНКРЕТНОЙ МОДЕЛИ ПРОЦЕССОРА — ЭТО 100% 🔴 "status": "1" (ОБМАН)!
+   - В "reason" ОБЯЗАТЕЛЬНО пиши: "Обман: на обложке под видом Core i7 продаётся старый серверный Xeon (маркетинговая уловка 'i7 аналог')."
+2. СКРЫТАЯ МОДЕЛЬ ПРОЦЕССОРА:
+   - Если в заголовке и параметрах ПК написано просто "Игровой компьютер" или "Мощный ПК", и НЕ УКАЗАНА конкретная модель процессора (например, нет i5-12400F или Ryzen 5 5600) — ЭТО 100% 🔴 "status": "1" (ОБМАН / Скрыта модель процессора)!
 
-🟡 "status": "3" (ЖЕЛТЫЙ — СИЛЬНЫЙ ОВЕРПРАЙС ИЛИ УСТАРЕВШЕЕ ЖЕЛЕЗО):
-1. Железо указано честно, НО ЦЕНА ЗАВЫШЕНА БОЛЕЕ ЧЕМ НА 25-30% от нормального рынка!
-2. В "reason" ОБЯЗАТЕЛЬНО пиши: "Оверпрайс: цена {указанная_цена} за {комплектующие} завышена. Реальная рыночная цена этого ПК около {ориентир_цены}."
+🟡 "status": "3" (ЖЕЛТЫЙ — УСТАРЕВШЕЕ ЖЕЛЕЗО ИЛИ ОВЕРПРАЙС):
+1. Все ПК на видеокартах RX 580 / RX 550 / GTX 1050 / GTX 960 — ЭТО 🟡 "status": "3" (Устаревшее железо / майнинговый утиль 2017 года)!
+2. Если цена завышена на 25-30% от рынка.
 
-🟢 "status": "2" (ЗЕЛЕНЫЙ — ЧЕСТНО И АДЕКВАТНАЯ ЦЕНА):
-- Железо честное И ЦЕНА ПОЛНОСТЬЮ СООТВЕТСТВУЕТ РЕАЛЬНОМУ РЫНКУ (без завышения более 20%).
-
-Проанализируй ${items.length} товаров ниже:
-
-${itemsFormatted}
+🟢 "status": "2" (ЗЕЛЕНЫЙ — ЧЕСТНЫЙ ПК И АДЕКВАТНАЯ ЦЕНА):
+- ТОП ФЛАГМАНЫ (Ryzen 7 9800X3D, Ryzen 9 9950X + RTX 5080, RTX 5070 Ti за 1 400 000 – 1 700 000 ₸) — ЭТО 🟢 "status": "2" (ЗЕЛЕНЫЙ ЧЕСТНЫЙ ФЛАГМАН)!
 
 Верни отформатированный массив JSON строго такого вида:
 [
-  { "id": 1, "status": "1", "reason": "Обман: под видом Intel i7-9700 в скобках скрыт старый серверный Xeon E5-2673V3." },
-  { "id": 2, "status": "2", "reason": "Всё честно: ПК на i5-12400F и RTX 4060 за 380 000 ₸ — адекватная цена." }
+  { "id": 1, "status": "1", "reason": "Обман: на обложке под видом Core i7 продаётся старый серверный Xeon (уловка 'i7 аналог')." }
 ]
     `.trim();
+
+    parts.push({ text: systemPrompt });
+
+    items.forEach((item) => {
+      const itemText = `
+--- ТОВАР ID ${item.id} ---
+Текстовый заголовок: ${item.title || 'Без названия'}
+Указанная цена: ${item.price || 'Не найдена'}
+Теги картинок: ${item.imgTagsText || 'Нет тегов'}
+Таблица характеристик и описание: ${item.specs || 'Не выделена'}
+Ниже прикреплена обложка товара ID ${item.id}:
+      `.trim();
+
+      parts.push({ text: itemText });
+
+      if (item.base64Img) {
+        parts.push({
+          inlineData: {
+            mimeType: 'image/jpeg',
+            data: item.base64Img
+          }
+        });
+      }
+    });
 
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
@@ -476,7 +639,7 @@ ${itemsFormatted}
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
+          contents: [{ parts }],
           generationConfig: {
             responseMimeType: 'application/json'
           }
@@ -499,15 +662,13 @@ ${itemsFormatted}
       console.warn('[AntiXeonWb] Ошибка парсинга JSON от Gemini:', rawText);
     }
 
-    const results = items.map((item, idx) => {
+    return items.map((item, idx) => {
       const found = parsedResults.find(r => Number(r.id) === Number(item.id)) || parsedResults[idx];
       return {
         statusCode: found ? String(found.status) : '2',
         explanation: found ? (found.reason || 'Всё честно') : 'Всё честно'
       };
     });
-
-    return results;
   }
 
   function getWbNmId(cardElement) {
@@ -628,15 +789,26 @@ ${itemsFormatted}
       '.price-block__final-price, .price-block__wallet-price, .product-card__price, [data-widget="webPrice"], .price__lower-price, ins.lower-price, [data-auto="snippet-price-current"], [data-zone-name="price"], span[data-auto="main-price"], .price-block__price'
     )?.innerText.trim() || '';
 
-    const combinedSpecs = `${imgMetadata} | ХАРАКТЕРИСТИКИ И ОПИСАНИЕ: ${extraParams} | ТЕКСТ: ${innerText}`.replace(/\s+/g, ' ').trim();
+    const firstImg = cardElement.querySelector('img');
+    const base64Img = await compressCardImageToBase64(firstImg);
+
+    const scamPattern = /(core\s*i[3579]\s*\(?\s*аналог\)?)|(i[3579]\s*\(?\s*аналог\)?)|(эквивалент\s*i[3579])|(аналог\s*i[3579])|(xeon\s*e[35])|(lga\s*2011)|(x99)|(x79)|(huananzhi)|(machinist)|(jingsha)/i;
+    const rawCheckText = `${fullTitle} ${imgMetadata} ${extraParams} ${innerText}`;
+    let scamNotice = '';
+    if (scamPattern.test(rawCheckText)) {
+      scamNotice = '🚨 КРИТИЧЕСКИЙ ОБМАН: Обнаружена уловка "CORE I7 (АНАЛОГ)", "i7 (аналог)" или серверный процессор Xeon E5 на сокете LGA2011/X99!';
+    }
+
+    const combinedSpecs = `${scamNotice} | ${imgMetadata} | ХАРАКТЕРИСТИКИ И ОПИСАНИЕ: ${extraParams} | ТЕКСТ: ${innerText}`.replace(/\s+/g, ' ').trim();
 
     return {
       id: index + 1,
       title: fullTitle.slice(0, 250),
       imgTagsText: imgMetadata.slice(0, 700),
       price: priceText || 'Не распознана',
-      specs: combinedSpecs.slice(0, 1200),
-      fullText: `${fullTitle} | Цена: ${priceText} | Данные: ${combinedSpecs}`.slice(0, 1800)
+      specs: combinedSpecs.slice(0, 1300),
+      fullText: `${fullTitle} | Цена: ${priceText} | Данные: ${combinedSpecs}`.slice(0, 1900),
+      base64Img: base64Img
     };
   }
 
@@ -665,6 +837,7 @@ ${itemsFormatted}
   }
 
   function injectBadgeOnCard(cardElement, { statusCode, explanation }) {
+    cardElement.dataset.antiScamStatus = String(statusCode);
     if (cardElement.querySelector('.anti-scam-badge-injected')) {
       return;
     }
