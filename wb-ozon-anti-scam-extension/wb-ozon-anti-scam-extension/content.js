@@ -344,7 +344,7 @@
         });
       }, 500);
 
-      document.getElementById('panel-status-text').innerText = `✨ Найдено ${honestCards.length} +- честных сборок! Разложены как в Косынке.`;
+      document.getElementById('panel-status-text').innerText = `✨ Найдено ${honestCards.length} +- честных сборок!`;
     } else {
       filterBtn.innerText = '✨ Показать +- честные сборки';
       filterBtn.className = 'panel-btn accent';
