@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>AntiXeonWb — Настройки</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <span class="icon">🛡️</span>
+      <h2>AntiXeonWb</h2>
+    </div>
+    <p class="subtitle">Анти-скам детектор для WB, Ozon и Яндекс Маркета</p>
+
+    <div class="form-group">
+      <label for="apiKey">Gemini API Key:</label>
+      <input type="password" id="apiKey" placeholder="AIzaSy..." />
+      <button type="button" id="toggleVisibility" class="btn-icon">👁️</button>
+    </div>
+
+    <button id="saveBtn" class="btn primary">Сохранить ключ</button>
+    <button id="testBtn" class="btn secondary">Проверить ключ</button>
+    <button id="infoBtn" class="btn info-btn">ℹ️ Справка о работе ИИ</button>
+
+    <div id="infoSection" class="info-box hidden">
+      <h4>ℹ️ Важная информация о проверке:</h4>
+      <p>Нейросеть Gemini анализирует данные со страницы в реальном времени, однако <strong>не имеет прямого выхода в живой веб-поиск</strong> (во избежание сбоев и блокировки квот).</p>
+      <p class="caution-notice">💡 <strong>Важное напоминание:</strong> Даже если ИИ указал, что описание «Честное» (🟢), не верьте на слово! Обязательно перепроверяйте характеристики, отзывы и читайте про комплектующие сами перед покупкой.</p>
+      <p class="tip-text">💡 Если вы не знаете и не разбираетесь в железе, спросите у другой нейросети, друга или просто погуглите!</p>
+      <p class="warning-text">⚠️ <strong>Просим вас быть внимательными:</strong> в сомнительных или нетипичных случаях обязательно проверяйте характеристики и модель процессора самостоятельно перед покупкой!</p>
+    </div>
+
+    <div id="status" class="status-msg hidden"></div>
+
+    <hr class="divider">
+
+    <div class="instructions">
+      <h3>🔑 Как получить бесплатный ключ?</h3>
+      <ol>
+        <li>Перейдите на <a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a>.</li>
+        <li>Войдите через ваш Google-аккаунт.</li>
+        <li>Нажмите <strong>«Create API key»</strong>.</li>
+        <li>Скопируйте полученный ключ и вставьте в поле выше.</li>
+      </ol>
+      <p class="note">🔒 Ваш ключ хранится исключительно в локальном хранилище вашего браузера и никогда не передается третьим лицам.</p>
+    </div>
+
+    <hr class="divider">
+    <p class="footer-quote">© New Card Interactive — все эти ПК с маркетплейсов, это конечно хорошо. Но главное, берегите себя и своих близких ❤️</p>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
