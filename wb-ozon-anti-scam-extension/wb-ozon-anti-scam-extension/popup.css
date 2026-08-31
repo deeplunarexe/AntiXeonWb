@@ -1,0 +1,268 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+body {
+  width: 320px;
+  background-color: #f8fafc;
+  color: #1e293b;
+  padding: 16px;
+}
+
+.card {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.header .icon {
+  font-size: 20px;
+}
+
+.header h2 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.subtitle {
+  margin-bottom: 12px;
+}
+
+.user-caution-banner {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.user-caution-banner .banner-icon {
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.user-caution-banner .banner-content {
+  font-size: 11px;
+  color: #166534;
+  line-height: 1.45;
+}
+
+.user-caution-banner .banner-content strong {
+  display: block;
+  font-size: 11px;
+  margin-bottom: 2px;
+  color: #14532d;
+}
+
+.form-group {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+  position: relative;
+}
+
+.form-group label {
+  display: none;
+}
+
+input[type="password"], input[type="text"] {
+  flex: 1;
+  padding: 8px 12px;
+  font-size: 13px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+input:focus {
+  border-color: #3b82f6;
+}
+
+.btn-icon {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+.btn {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: none;
+  cursor: pointer;
+  margin-bottom: 8px;
+  transition: background-color 0.2s;
+}
+
+.btn.primary {
+  background-color: #2563eb;
+  color: #ffffff;
+}
+
+.btn.primary:hover {
+  background-color: #1d4ed8;
+}
+
+.btn.secondary {
+  background-color: #e2e8f0;
+  color: #334155;
+}
+
+.btn.secondary:hover {
+  background-color: #cbd5e1;
+}
+
+.btn.info-btn {
+  background-color: #f1f5f9;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+}
+
+.btn.info-btn:hover {
+  background-color: #e2e8f0;
+}
+
+.info-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-top: 6px;
+  margin-bottom: 10px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #334155;
+}
+
+.info-box h4 {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0369a1;
+  margin-bottom: 6px;
+}
+
+.info-box .caution-notice {
+  color: #166534;
+  background: #f0fdf4;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #bbf7d0;
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+.info-box .tip-text {
+  color: #0369a1;
+  background: #e0f2fe;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #bae6fd;
+  margin-top: 6px;
+  margin-bottom: 6px;
+  font-style: italic;
+}
+
+.info-box .warning-text {
+  color: #b45309;
+  background: #fef3c7;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #fde68a;
+  margin-top: 6px;
+  margin-bottom: 0;
+}
+
+.footer-quote {
+  font-size: 10px;
+  color: #64748b;
+  text-align: center;
+  margin-top: 10px;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.status-msg {
+  font-size: 12px;
+  padding: 8px;
+  border-radius: 6px;
+  margin-top: 8px;
+  margin-bottom: 12px;
+}
+
+.status-msg.success {
+  background-color: #dcfce7;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.status-msg.error {
+  background-color: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.status-msg.info {
+  background-color: #e0f2fe;
+  color: #075985;
+  border: 1px solid #bae6fd;
+}
+
+.hidden {
+  display: none;
+}
+
+.divider {
+  border: none;
+  border-top: 1px solid #e2e8f0;
+  margin: 14px 0;
+}
+
+.instructions h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: #334155;
+}
+
+.instructions ol {
+  font-size: 11px;
+  color: #475569;
+  padding-left: 18px;
+  margin-bottom: 10px;
+  line-height: 1.5;
+}
+
+.instructions a {
+  color: #2563eb;
+  text-decoration: none;
+}
+
+.instructions a:hover {
+  text-decoration: underline;
+}
+
+.note {
+  font-size: 10px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
