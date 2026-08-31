@@ -67,5 +67,11 @@ Anti-scam Chrome extension for Wildberries, Ozon &amp; Yandex Market. Powered by
 
 ##  если запросы не проходят, юзерам из РФ рекомендуется включить обход\VPN
 
+
+
+## а так же, я не js кодер , весь синтаксис писал ИИ. я буду рад чтобы кто-то сделал рефакторинг проекта. 
+
+
+
 ## Авторство 
 `© New Card Interactive`
