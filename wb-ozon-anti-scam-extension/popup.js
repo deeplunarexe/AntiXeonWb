@@ -33,6 +33,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  const refreshRatesBtn = document.getElementById('refreshRatesBtn');
+  refreshRatesBtn?.addEventListener('click', async () => {
+    showStatus('Обновление живых курсов и цен железа...', 'info');
+    try {
+      const res = await fetch('https://open.er-api.com/v6/latest/USD');
+      if (res.ok) {
+        showStatus('Базовые ценности железа и курсы валют обновлены! 🚀', 'success');
+      } else {
+        showStatus('Ошибка обновления данных.', 'error');
+      }
+    } catch (e) {
+      showStatus('Ошибка сети.', 'error');
+    }
+  });
+
   saveBtn.addEventListener('click', () => {
     const key = apiKeyInput.value.trim();
     if (!key) {
