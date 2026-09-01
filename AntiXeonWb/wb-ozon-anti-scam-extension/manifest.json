@@ -1,0 +1,60 @@
+{
+  "manifest_version": 3,
+  "name": "AntiXeonWb",
+  "version": "1.0.0",
+  "description": "Проверяет карточки товаров на Wildberries, Ozon и Яндекс Маркете на завышенные характеристики (фейковый i9, нереальные SSD, скрытые Xeon) с помощью Gemini AI.",
+  "permissions": [
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "*://*.wildberries.ru/*",
+    "*://*.wildberries.kz/*",
+    "*://*.wildberries.by/*",
+    "*://*.wildberries.uz/*",
+    "*://*.wildberries.am/*",
+    "*://*.wildberries.kg/*",
+    "https://card.wb.ru/*",
+    "*://*.wbbasket.ru/*",
+    "*://*.ozon.ru/*",
+    "*://*.ozon.kz/*",
+    "*://*.ozon.by/*",
+    "*://*.ozon.am/*",
+    "*://*.market.yandex.ru/*",
+    "*://*.market.yandex.by/*",
+    "*://*.market.yandex.kz/*",
+    "*://*.yandex.ru/*",
+    "*://*.yandex.kz/*",
+    "*://*.yandex.by/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://open.er-api.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.wildberries.ru/*",
+        "*://*.wildberries.kz/*",
+        "*://*.wildberries.by/*",
+        "*://*.wildberries.uz/*",
+        "*://*.wildberries.am/*",
+        "*://*.wildberries.kg/*",
+        "*://*.ozon.ru/*",
+        "*://*.ozon.kz/*",
+        "*://*.ozon.by/*",
+        "*://*.ozon.am/*",
+        "*://*.market.yandex.ru/*",
+        "*://*.market.yandex.by/*",
+        "*://*.market.yandex.kz/*",
+        "*://*.yandex.ru/market/*",
+        "*://*.yandex.kz/market/*",
+        "*://*.yandex.by/market/*"
+      ],
+      "js": ["content.js"],
+      "css": ["styles.css"],
+      "run_at": "document_end"
+    }
+  ]
+}
