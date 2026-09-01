@@ -210,7 +210,7 @@
 ВНИМАТЕЛЬНО ИЗУЧИ ИЗОБРАЖЕНИЕ КАРТОЧКИ (ТЕКСТ НА ПОСТЕРЕ И БАННЕРЕ):
 1. ВНИМАТЕЛЬНО ВЧИТАЙСЯ ВО ВСЕ НАДПИСИ НА КАРТИНКЕ, ОСОБЕННО ТЕКСТ В СКОБКАХ "(...)", МЕЛКИЙ ШРИФТ ИЛИ ПРИМЕЧАНИЯ!
 2. Если на картинке написано "Intel i7-9700", "Core i7", "i9", а рядом или в скобках написано "(Xeon E5-2673V3)", "(Xeon...)", "(аналог i7)" — ЭТО 100% 🔴 СТАТУС 1 (ОБМАН И ВВЕДЕНИЕ В ОШИБКУ)!
-3. Причина должна быть: "Обман: на изображении обложки под видом Intel i7-9700 в скобках скрыт старый серверный Xeon E5-2673V3."
+3. АНОМАЛЬНО НИЗКАЯ ЦЕНА (ДЕМПИНГ-СКАМ): Если топовое железо (RTX 5080, RTX 5070, Ryzen 7 9800X3D) продаётся по аномально низкой цене, не покрывающей 60% оптовой цены деталей (например, RTX 5080 за 250k ₸) — ЭТО 100% 🔴 СТАТУС 1 (🚨 Скам! Аномально низкая демпинговая цена / Риск подмены товара)!
 4. Проверь адекватность цены: Указанная цена: ${item.price}. Сверь с реальной рыночной стоимостью.
 
 ДАННЫЕ ТОВАРА:
@@ -288,7 +288,7 @@
         filterBtn.innerText = '🔄 Показать все товары';
         filterBtn.className = 'panel-btn secondary';
       } else {
-        filterBtn.innerText = '✨ Показать +- честные сборки';
+        filterBtn.innerText = '✨ Показать оптимальные сборки';
         filterBtn.className = 'panel-btn accent';
       }
       filterBtn.onclick = () => toggleHonestFilter(filterBtn);
@@ -316,7 +316,7 @@
 
       analyzedCards.forEach(card => {
         const statusCode = card.dataset.antiScamStatus;
-        if (statusCode === '2' || statusCode === '3' || statusCode === '4') {
+        if (statusCode === '2') {
           honestCards.push(card);
         } else {
           scamCards.push(card);
@@ -348,9 +348,9 @@
         });
       }, 500);
 
-      document.getElementById('panel-status-text').innerText = `✨ Найдено ${honestCards.length} +- честных сборок!`;
+      document.getElementById('panel-status-text').innerText = `✨ Показано ${honestCards.length} оптимальных сборок. Сомнительные и завышенные скрыты.`;
     } else {
-      filterBtn.innerText = '✨ Показать +- честные сборки';
+      filterBtn.innerText = '✨ Показать оптимальные сборки';
       filterBtn.className = 'panel-btn accent';
 
       analyzedCards.forEach(card => {
@@ -607,9 +607,10 @@ ${liveRates}
 
 ЧЕТЫРЕ ШКАЛЫ СТАТУСОВ (ОТВЕЧАЙ СТРОГО ЦИФРОЙ "1", "2", "3" ИЛИ "4"):
 
-🔴 "status": "1" — 🚨 СКАМ / ОБМАН / МАРКЕТИНГОВАЯ УЛОВКА:
+🔴 "status": "1" — 🚨 СКАМ / ОБМАН / МАРКЕТИНГОВАЯ УЛОВКА ИЛИ ДЕМПИНГ:
 1. Текстовые уловки "i7 (аналог)", "Core i7 (аналог)", "i9 (аналог)", "эквивалент i7", "(Xeon E5...)", или под видом Core i7 продаётся старый серверный Xeon / Celeron / N95.
 2. Полностью скрытая модель процессора (написано просто "Мощный ПК", без конкретной модели i5-12400F / Ryzen 5 5600).
+3. АНОМАЛЬНО НИЗКАЯ ЦЕНА (ДЕМПИНГ-СКАМ): Если топовое или среднее современное железо (RTX 5080, RTX 5070, RTX 5060, Ryzen 7 9800X3D, i7-14700F) продаётся по аномально низкой цене, которая не покрывает даже 60% оптовой себестоимости деталей (например, RTX 5080 за 250k ₸ или RTX 5070 за 150k ₸) — ЭТО 100% 🔴 "status": "1" (🚨 Скам! Аномально низкая демпинговая цена / Риск подделки и подмены товара)!
 
 🟢 "status": "2" — 🟢 ЧЕСТНОЕ ОПИСАНИЕ И АДЕКВАТНАЯ ЦЕНА:
 - ПК с современным сбалансированным железом (i7-14700F, Ryzen 5 7500F, Ryzen 7 9800X3D + RTX 5060 / 5070 / 5080) с адекватной наценкой продавца (~60k-70k ₸ за готовую сборку, СЖО водяное охлаждение и 2 года гарантии).
@@ -872,11 +873,11 @@ ${liveRates}
     if (statusCode === '1') {
       badgeContainer.innerHTML = `
         <div class="anti-scam-badge status-1 warning">
-          <span>🔴 Риск: Скам / Обман ТТХ</span>
+          <span>🔴 Сомнительное описание</span>
           <span class="info-icon" title="Нажмите для подробностей">❓</span>
         </div>
         <div class="anti-scam-tooltip">
-          <h4><span>Причина предупреждения</span><span class="close-btn">&times;</span></h4>
+          <h4><span>Справка о товаре</span><span class="close-btn">&times;</span></h4>
           <p>${escapeHtml(formattedExp)}</p>
         </div>
       `;
@@ -884,36 +885,36 @@ ${liveRates}
     } else if (statusCode === '3') {
       badgeContainer.innerHTML = `
         <div class="anti-scam-badge status-3 caution">
-          <span>🟡 Превышение цены / Оверпрайс</span>
+          <span>🟡 Высокая цена</span>
           <span class="info-icon" title="Нажмите для подробностей">❓</span>
         </div>
         <div class="anti-scam-tooltip">
-          <h4><span>Анализ ценообразования</span><span class="close-btn">&times;</span></h4>
-          <p>${escapeHtml(formattedExp || 'Железо указано честно, но цена сильно завышена от рынка.')}</p>
+          <h4><span>Справка о цене</span><span class="close-btn">&times;</span></h4>
+          <p>${escapeHtml(formattedExp || 'Железо настоящее, но цена на этот ПК заметно выше рыночной.')}</p>
         </div>
       `;
       setupTooltip(badgeContainer);
     } else if (statusCode === '4') {
       badgeContainer.innerHTML = `
         <div class="anti-scam-badge status-4">
-          <span>🟣 Устаревшее железо / Майнинг</span>
+          <span>🟣 Устаревшие детали</span>
           <span class="info-icon" title="Нажмите для подробностей">❓</span>
         </div>
         <div class="anti-scam-tooltip">
-          <h4><span>Справка об устаревшем железе</span><span class="close-btn">&times;</span></h4>
-          <p>${escapeHtml(formattedExp || 'Продавец честен, но внутри устаревшие комплектующие (RX 580, GTX 1050 Ti, майнинговый утиль).')}</p>
+          <h4><span>Справка о комплектующих</span><span class="close-btn">&times;</span></h4>
+          <p>${escapeHtml(formattedExp || 'В ПК используются устаревшие компоненты прошлых лет.')}</p>
         </div>
       `;
       setupTooltip(badgeContainer);
     } else {
       badgeContainer.innerHTML = `
         <div class="anti-scam-badge status-2 ok">
-          <span>🟢 Честное описание и цена</span>
+          <span>🟢 Оптимальная сборка</span>
           <span class="info-icon" title="Нажмите для подробностей">❓</span>
         </div>
         <div class="anti-scam-tooltip">
-          <h4><span>Анализ честной сборки</span><span class="close-btn">&times;</span></h4>
-          <p>${escapeHtml(formattedExp || 'Сбалансированный ПК с адекватной рыночной ценой и нормальной наценкой за сборку и гарантию.')}</p>
+          <h4><span>Справка о сборке</span><span class="close-btn">&times;</span></h4>
+          <p>${escapeHtml(formattedExp || 'Современные комплектующие с нормальным соотношением цены и качества.')}</p>
         </div>
       `;
       setupTooltip(badgeContainer);
