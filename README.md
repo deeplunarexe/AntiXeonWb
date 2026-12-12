@@ -71,7 +71,7 @@ Anti-scam Chrome extension for Wildberries, Ozon &amp; Yandex Market. Powered by
 
 ## а так же, я питон разработчик. js не мой стек, синтаксис писал ии. если кто-то сможет помочь с рефакторингом, я буду очень рад
 
-
+## Memento: intellegentiam artificialem hominibus servire debere, non contra.
 
 ## Авторство 
 `© New Card Interactive`
