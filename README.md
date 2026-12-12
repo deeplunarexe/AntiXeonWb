@@ -75,3 +75,6 @@ Anti-scam Chrome extension for Wildberries, Ozon &amp; Yandex Market. Powered by
 
 ## Авторство 
 `© New Card Interactive`
+
+##license
+MIT
