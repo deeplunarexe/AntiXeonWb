@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>AntiXeonWb — Настройки</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <div class="brand">
+        <span class="icon">🛡️</span>
+        <div>
+          <h2>AntiXeonWb</h2>
+          <p class="subtitle">WB, Ozon и Яндекс Маркет • Локальный ИИ + Облако</p>
+        </div>
+      </div>
+      <span class="version-pill">v2.0</span>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Локальный движок (в браузере)</div>
+
+      <label class="switch-row">
+        <div class="switch-info">
+          <span class="switch-label">⚡ MicroCrossTransformer (20K)</span>
+          <span class="switch-desc">Attention-сверка заголовка, ТТХ, OCR и цены</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="enableTransformer" checked />
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <label class="switch-row">
+        <div class="switch-info">
+          <span class="switch-label">🧠 ONNX OCR обложек</span>
+          <span class="switch-desc">Читает мелкий текст с оригинала картинки</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="enableOnnxOcr" checked />
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <label class="switch-row">
+        <div class="switch-info">
+          <span class="switch-label">🔒 Только локально</span>
+          <span class="switch-desc">Полностью без запросов в облачные API</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="localOnlyMode" />
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <label class="switch-row accent-row">
+        <div class="switch-info">
+          <span class="switch-label">💥 Тяжёлая артиллерия (DuckDuckGo)</span>
+          <span class="switch-desc">Для одиночных проверок: гуглит актуальные цены и отдаёт ИИ</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="enableHeavyArtillery" />
+          <span class="slider slider-accent"></span>
+        </span>
+      </label>
+
+      <button id="warmupOcrBtn" class="btn subtle">⚡ Прогреть ONNX OCR (~14 МБ, 1 раз)</button>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Облачный ИИ (для спорных и дорогих ≥ 100к ₽)</div>
+
+      <label class="switch-row rf-row">
+        <div class="switch-info">
+          <span class="switch-label">🇷🇺 Вы юзер из РФ?</span>
+          <span class="switch-desc">Подсветит провайдеров, удобных для работы из РФ</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="isRfUser" />
+          <span class="slider slider-rf"></span>
+        </span>
+      </label>
+
+      <div id="rfNotice" class="rf-notice hidden">
+        💡 Для РФ рекомендуем <strong>OpenRouter</strong> (работает без VPN, бесплатные модели + <code>qwen3.8-27b</code> Vision для точечных проверок). Для Gemini и Groq в РФ требуется VPN.
+      </div>
+
+      <div class="provider-tabs" id="providerTabs">
+        <button type="button" class="provider-tab active" data-provider="gemini">
+          <span>Gemini</span>
+        </button>
+        <button type="button" class="provider-tab" data-provider="openrouter">
+          <span>OpenRouter</span>
+          <span class="rec-badge hidden">★ РФ</span>
+        </button>
+        <button type="button" class="provider-tab" data-provider="groq">
+          <span>Groq</span>
+        </button>
+      </div>
+
+      <div class="form-group">
+        <input type="password" id="apiKey" placeholder="AIzaSy... (необязательно)" />
+        <button type="button" id="toggleVisibility" class="btn-icon" title="Показать/скрыть ключ">👁️</button>
+      </div>
+      <div class="btn-row">
+        <button id="saveBtn" class="btn primary">Сохранить</button>
+        <button id="testBtn" class="btn secondary">Проверить</button>
+      </div>
+    </div>
+
+    <div class="btn-row compact">
+      <button id="refreshRatesBtn" class="btn subtle">🔄 Курсы валют</button>
+      <button id="infoBtn" class="btn subtle">ℹ️ Справка</button>
+    </div>
+
+    <div id="status" class="status-msg hidden"></div>
+
+    <div id="infoSection" class="info-box hidden">
+      <h4>ℹ️ Как работает проверка:</h4>
+      <p>1. <strong>Локально:</strong> Fuzzy + ONNX OCR + 20K трансформер мгновенно отсекают Xeon, фейк-ноуты и подмены без траты токенов.</p>
+      <p>2. <strong>Гибрид:</strong> спорные карточки и дорогие сборки (≥ 100 000 ₽) отправляются в выбранный ИИ (Gemini / OpenRouter / Groq).</p>
+      <p>3. <strong>Тяжёлая артиллерия:</strong> при выборе карточки кружком ◯ делает живой поиск в DuckDuckGo по ценам и передаёт результаты в ИИ.</p>
+      <p class="warning-text">⚠️ Всегда перепроверяйте характеристики и отзывы перед покупкой!</p>
+    </div>
+
+    <!-- Provider-specific step-by-step guides -->
+    <details class="key-help" id="guideGemini">
+      <summary>🔑 Как получить бесплатный ключ Gemini?</summary>
+      <ol>
+        <li>Перейдите на <a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a> (в РФ нужен VPN).</li>
+        <li>Войдите через ваш Google-аккаунт.</li>
+        <li>Нажмите <strong>«Create API key»</strong> и выберите проект.</li>
+        <li>Скопируйте ключ (<code>AIzaSy...</code>), вставьте выше и нажмите <strong>«Сохранить»</strong>.</li>
+      </ol>
+      <p class="note">🔒 Ключ хранится исключительно локально в вашем браузере.</p>
+    </details>
+
+    <details class="key-help hidden" id="guideOpenRouter">
+      <summary>🔑 Как получить бесплатный ключ OpenRouter? (★ для РФ)</summary>
+      <ol>
+        <li>Перейдите на <a href="https://openrouter.ai/" target="_blank">openrouter.ai</a> (обычно открывается в РФ без VPN).</li>
+        <li>Нажмите <strong>«Sign In»</strong> и войдите через Google, GitHub или почту.</li>
+        <li>Откройте раздел <a href="https://openrouter.ai/settings/keys" target="_blank">Keys (API Keys)</a> в профиле.</li>
+        <li>Нажмите <strong>«Create API Key»</strong>, задайте любое имя (например, <code>AntiXeonWb</code>) и оставьте лимит пустым.</li>
+        <li>Скопируйте ключ (<code>sk-or-v1-...</code>), вставьте выше и нажмите <strong>«Сохранить»</strong>.</li>
+      </ol>
+      <p class="note">💡 Расширение автоматически использует бесплатный роутер <code>openrouter/free</code> (~50 бесплатных запросов/день без карты).</p>
+    </details>
+
+    <details class="key-help hidden" id="guideGroq">
+      <summary>🔑 Как получить бесплатный ключ Groq? (в РФ нужен VPN)</summary>
+      <ol>
+        <li>Перейдите в <a href="https://console.groq.com/keys" target="_blank">GroqCloud Console</a> (если не открывается в РФ — включите VPN).</li>
+        <li>Войдите через Google или GitHub.</li>
+        <li>В левом меню откройте <strong>«API Keys»</strong> и нажмите <strong>«Create API Key»</strong>.</li>
+        <li>Введите название (например, <code>AntiXeonWb</code>) и нажмите <strong>«Submit»</strong>.</li>
+        <li>Скопируйте ключ (<code>gsk_...</code>), вставьте выше и нажмите <strong>«Сохранить»</strong>.</li>
+      </ol>
+      <p class="note">⚡ В режиме Groq картинки не шлются (работает наш локальный OCR), поэтому батчи легко укладываются в бесплатный лимит 8k TPM.</p>
+    </details>
+
+    <p class="footer-quote">© New Card Interactive — все эти ПК с маркетплейсов, это конечно хорошо. Но главное, берегите себя и своих близких ❤️</p>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
