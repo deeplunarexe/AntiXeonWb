@@ -355,7 +355,7 @@
     return null;
   }
 
-  async function runTransformerForCard(itemData, ocrText) {
+  async function runTransformerForCard(itemData, ocrText, marketPriceRub = 0) {
     if (!cachedSettings.enableTransformer || typeof window.AntiXeonLocal?.encodeForTransformer !== 'function') {
       return { ok: false, skipped: true };
     }
@@ -368,7 +368,8 @@
         ocrText,
         price: itemData.price,
         fxRates,
-        hostname: window.location.hostname
+        hostname: window.location.hostname,
+        marketPriceRub
       });
       const res = await chrome.runtime.sendMessage({
         type: 'RUN_TRANSFORMER',
@@ -379,6 +380,9 @@
         ...(res || { ok: false }),
         debugTokens: encoded.debugTokens,
         priceRub: encoded.priceRub,
+        fairPriceRub: encoded.fairPriceRub,
+        priceRatio: encoded.priceRatio,
+        usdToRub: encoded.usdToRub,
         currency: encoded.currency
       };
     } catch (err) {
@@ -468,7 +472,7 @@
    * 2) ONNX OCR on ORIGINAL full-res cover image + 3-way Fuzzy/Regex cross-check
    * 3) Optional Gemini escalation (using COMPRESSED 360px image) only for ambiguous cards when key is set
    */
-  async function analyzeCardLocallyWithOcr(itemData) {
+  async function analyzeCardLocallyWithOcr(itemData, marketPriceRub = 0) {
     if (typeof window.AntiXeonLocal === 'undefined') {
       return {
         decided: false,
@@ -506,8 +510,8 @@
       price: itemData.price
     });
 
-    // Pass 3: MicroCrossTransformer (20K ONNX)
-    const tfRes = await runTransformerForCard(itemData, ocrText);
+    // Pass 3: MicroCrossTransformer (20K ONNX) with dynamic USD-indexed fair price (or DuckDuckGo median)
+    const tfRes = await runTransformerForCard(itemData, ocrText, marketPriceRub);
     const fxRates = await getLiveFxRatesPerRub();
     const priceRub =
       tfRes?.priceRub ||
@@ -544,6 +548,9 @@
           if (toks.includes('CPU_FAKE_ULTRA')) hints.push('фейковый Core Ultra');
           if (toks.includes('CUE_ANALOG')) hints.push('уловка «аналог»');
           if (priceRub > 0) hints.push(`≈${priceRub.toLocaleString('ru-RU')} ₽`);
+          if (tfRes.fairPriceRub > 0 && tfRes.priceRatio) {
+            hints.push(`рынок ≈${tfRes.fairPriceRub.toLocaleString('ru-RU')} ₽, ×${tfRes.priceRatio}`);
+          }
           const hintStr = hints.length ? ` (${hints.join(', ')})` : '';
 
           if (finalStatus === '1') {
@@ -786,16 +793,21 @@
       const canUseVisionSingle = Boolean(effectiveKey) && !cachedSettings.localOnlyMode && (useHeavy || provider === 'openrouter');
 
       if (canUseVisionSingle) {
-        // Single/selected cards: OpenRouter uses multimodal qwen/qwen3.8-27b (8k TPM) + optional DuckDuckGo Heavy Artillery
+        const fxRates = await getLiveFxRatesPerRub();
+        // Single/selected cards: OpenRouter uses live :free VL models + optional DuckDuckGo Heavy Artillery (feeds median price into Transformer too!)
         results = await Promise.all(
           parsedItems.map(async (itemData) => {
-            const [localRes, ddgText, base64Img] = await Promise.all([
-              analyzeCardLocallyWithOcr(itemData),
+            const [ddgText, base64Img] = await Promise.all([
               useHeavy ? runHeavyArtillerySearch(itemData) : Promise.resolve(''),
               provider === 'gemini' || provider === 'openrouter'
                 ? compressCardImageToBase64(itemData.firstImg)
                 : Promise.resolve(null)
             ]);
+            const ddgMedianRub =
+              ddgText && typeof window.AntiXeonLocal?.extractMedianPriceRubFromDdg === 'function'
+                ? window.AntiXeonLocal.extractMedianPriceRubFromDdg(ddgText, fxRates)
+                : 0;
+            const localRes = await analyzeCardLocallyWithOcr(itemData, ddgMedianRub);
             // Hard Xeon rule still short-circuits locally
             if (localRes.decided && localRes.statusCode === '1' && localRes.confidence >= 95 && !useHeavy) {
               return {

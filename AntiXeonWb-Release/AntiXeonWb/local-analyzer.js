@@ -727,7 +727,9 @@
     'CUE_CORE_COUNT_HYPE', 'CUE_UNREAL_SPECS',
     'PRICE_UNK',
     'PRICE_LT_25K', 'PRICE_25_40K', 'PRICE_40_60K', 'PRICE_60_85K',
-    'PRICE_85_115K', 'PRICE_115_150K', 'PRICE_150_200K', 'PRICE_GT_200K'
+    'PRICE_85_115K', 'PRICE_115_150K', 'PRICE_150_200K', 'PRICE_GT_200K',
+    'RATIO_UNK',
+    'RATIO_DUMPING', 'RATIO_LOW', 'RATIO_FAIR', 'RATIO_HIGH', 'RATIO_EXTREME'
   ];
 
   const TRANSFORMER_TOKEN_TO_ID = Object.fromEntries(TRANSFORMER_VOCAB.map((t, i) => [t, i]));
@@ -934,14 +936,119 @@
     };
   }
 
-  function encodeForTransformer({ title = '', specs = '', description = '', ocrText = '', price = '', fxRates = null, hostname = '' }, maxLen = 36) {
+  const CPU_USD = {
+    CPU_I3_MOD: 100,
+    CPU_I5_GEN12: 140,
+    CPU_I5_GEN13: 195,
+    CPU_I5_GEN14: 225,
+    CPU_I5_MOD: 165,
+    CPU_I7_GEN12: 280,
+    CPU_I7_GEN13: 360,
+    CPU_I7_GEN14: 410,
+    CPU_I7_MOD: 320,
+    CPU_I9_GEN14: 600,
+    CPU_I9_MOD: 520,
+    CPU_R5_MOD: 140,
+    CPU_R7_MOD: 260,
+    CPU_R7_X3D: 490,
+    CPU_ULTRA: 340,
+    CPU_OLD_INTEL: 55,
+    CPU_XEON: 45,
+    CPU_LOW_END: 60
+  };
+
+  const GPU_USD = {
+    GPU_OBSOLETE: 85,
+    GPU_RTX3050: 235,
+    GPU_RTX3060: 310,
+    GPU_RX6600_7600: 270,
+    GPU_RTX4050: 320,
+    GPU_RTX4060: 370,
+    GPU_RTX4060TI: 480,
+    GPU_RTX4070: 690,
+    GPU_RTX5060: 440,
+    GPU_RTX5060TI: 560,
+    GPU_RTX5070: 750,
+    GPU_RTX5080_90: 1350
+  };
+
+  function estimateFairPriceRub(allTokens, usdToRub = 90.0) {
+    const tokSet = new Set(allTokens);
+    const isLaptop = tokSet.has('IS_LAPTOP');
+
+    let cpuUsd = 0;
+    for (const [k, v] of Object.entries(CPU_USD)) {
+      if (tokSet.has(k) && v > cpuUsd) cpuUsd = v;
+    }
+    let gpuUsd = 0;
+    for (const [k, v] of Object.entries(GPU_USD)) {
+      if (tokSet.has(k) && v > gpuUsd) gpuUsd = v;
+    }
+    if (cpuUsd === 0 && gpuUsd === 0) return 0;
+
+    let baseUsd = 0;
+    if (isLaptop) {
+      baseUsd = gpuUsd >= 200
+        ? 380 + Math.trunc(cpuUsd * 0.75) + Math.trunc(gpuUsd * 1.15)
+        : 240 + Math.trunc(cpuUsd * 0.9);
+    } else {
+      baseUsd = 260 + cpuUsd + gpuUsd;
+    }
+    return Math.round(baseUsd * usdToRub);
+  }
+
+  function ratioToToken(listingPriceRub, fairPriceRub) {
+    if (!listingPriceRub || listingPriceRub <= 0 || !fairPriceRub || fairPriceRub <= 0) return 'RATIO_UNK';
+    const ratio = listingPriceRub / fairPriceRub;
+    if (ratio < 0.52) return 'RATIO_DUMPING';
+    if (ratio < 0.80) return 'RATIO_LOW';
+    if (ratio <= 1.28) return 'RATIO_FAIR';
+    if (ratio <= 1.60) return 'RATIO_HIGH';
+    return 'RATIO_EXTREME';
+  }
+
+  /**
+   * Extracts median RUB price from DuckDuckGo search snippets (filters out junk < 10k and > 900k).
+   */
+  function extractMedianPriceRubFromDdg(ddgText, fxRates = null) {
+    if (!ddgText) return 0;
+    const cleaned = String(ddgText)
+      .replace(/\d[\d\s\u00A0.,]{1,12}\s*(?:₽|₸|тг|BYN|руб|р\.)\s*(?:[×xх*]\s*\d+\s*мес|\/\s*мес|в\s*мес)/gi, ' ');
+    const prices = [];
+    const re = /(\d[\d\s\u00A0]{3,10})\s*(₽|руб\.?|р\.|₸|тг|BYN|\$)/gi;
+    let m;
+    while ((m = re.exec(cleaned)) !== null) {
+      const rub = parsePriceToRub(`${m[1]} ${m[2]}`, fxRates, '');
+      if (rub >= 12000 && rub <= 800000) {
+        prices.push(rub);
+      }
+    }
+    if (prices.length < 2) return prices[0] || 0;
+    prices.sort((a, b) => a - b);
+    const mid = Math.floor(prices.length / 2);
+    return prices.length % 2 === 1 ? prices[mid] : Math.round((prices[mid - 1] + prices[mid]) / 2);
+  }
+
+  function encodeForTransformer(
+    { title = '', specs = '', description = '', ocrText = '', price = '', fxRates = null, hostname = '', marketPriceRub = 0 },
+    maxLen = 36
+  ) {
     const t = extractSlotFieldTokens(title);
     const s = extractSlotFieldTokens(`${specs} ${description}`);
     const o = extractSlotFieldTokens(ocrText);
 
     const priceRub = parsePriceToRub(price, fxRates, hostname);
     const currency = detectCurrency(price, hostname);
-    const globalToks = [priceToToken(priceRub)];
+    const usdPerRub = (fxRates && fxRates.USD) || DEFAULT_RATES_PER_RUB.USD;
+    const usdToRub = usdPerRub > 0 ? 1 / usdPerRub : 90.0;
+
+    const fairPriceRub =
+      marketPriceRub && marketPriceRub > 0
+        ? Math.round(marketPriceRub)
+        : estimateFairPriceRub([...t.toks, ...s.toks, ...o.toks], usdToRub);
+
+    const priceRatio = priceRub > 0 && fairPriceRub > 0 ? Number((priceRub / fairPriceRub).toFixed(2)) : null;
+    const globalToks = [priceToToken(priceRub), ratioToToken(priceRub, fairPriceRub)];
 
     if (t.cpuSigs.length && s.cpuSigs.length && !t.cpuSigs.some((x) => s.cpuSigs.includes(x))) {
       globalToks.push('CUE_CPU_CONFLICT');
@@ -982,6 +1089,9 @@
       tokenIds: tokenIds.slice(0, maxLen),
       segmentIds: segmentIds.slice(0, maxLen),
       priceRub,
+      fairPriceRub,
+      priceRatio,
+      usdToRub: Math.round(usdToRub * 10) / 10,
       currency,
       debugTokens
     };
@@ -1000,6 +1110,9 @@
     extractBestPriceFromText,
     detectCurrency,
     parsePriceToRub,
+    estimateFairPriceRub,
+    ratioToToken,
+    extractMedianPriceRubFromDdg,
     encodeForTransformer
   };
 
