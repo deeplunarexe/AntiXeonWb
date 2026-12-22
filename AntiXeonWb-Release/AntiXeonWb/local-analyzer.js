@@ -719,9 +719,11 @@
     'CPU_OLD_INTEL', 'CPU_XEON', 'CPU_LOW_END',
     'PLAT_LGA2011', 'PLAT_X99_X79', 'PLAT_CN_BRAND',
     'GPU_OBSOLETE',
-    'GPU_RTX3050', 'GPU_RTX3060', 'GPU_RX6600_7600',
-    'GPU_RTX4050', 'GPU_RTX4060', 'GPU_RTX4060TI', 'GPU_RTX4070',
+    'GPU_RTX3050', 'GPU_RTX3060', 'GPU_RTX3070', 'GPU_RTX3080_90',
+    'GPU_RX6600_7600', 'GPU_RX_MID_HIGH',
+    'GPU_RTX4050', 'GPU_RTX4060', 'GPU_RTX4060TI', 'GPU_RTX4070', 'GPU_RTX4080_90',
     'GPU_RTX5060', 'GPU_RTX5060TI', 'GPU_RTX5070', 'GPU_RTX5080_90',
+    'RAM_DDR5_16', 'RAM_DDR5_32', 'RAM_DDR5',
     'CUE_ANALOG', 'CUE_NEGATED_ANALOG', 'CUE_NO_CPU_MODEL',
     'CUE_CPU_CONFLICT', 'CUE_GPU_CONFLICT',
     'CUE_CORE_COUNT_HYPE', 'CUE_UNREAL_SPECS',
@@ -896,16 +898,20 @@
 
     const gpuPatterns = [
       [/\brtx\s*50[89]0\b/i, 'GPU_RTX5080_90', 'rtx5080'],
-      [/\brtx\s*5070\b/i, 'GPU_RTX5070', 'rtx5070'],
+      [/\brtx\s*5070(?:\s*ti)?\b/i, 'GPU_RTX5070', 'rtx5070'],
       [/\brtx\s*5060\s*ti\b/i, 'GPU_RTX5060TI', 'rtx5060ti'],
       [/\brtx\s*5060\b(?!\s*ti)/i, 'GPU_RTX5060', 'rtx5060'],
-      [/\brtx\s*4070/i, 'GPU_RTX4070', 'rtx4070'],
+      [/\brtx\s*40[89]0(?:\s*super)?\b/i, 'GPU_RTX4080_90', 'rtx4080'],
+      [/\brtx\s*4070(?:\s*(?:ti|super))?\b/i, 'GPU_RTX4070', 'rtx4070'],
       [/\brtx\s*4060\s*ti\b/i, 'GPU_RTX4060TI', 'rtx4060ti'],
       [/\brtx\s*4060\b(?!\s*ti)/i, 'GPU_RTX4060', 'rtx4060'],
       [/\brtx\s*4050\b/i, 'GPU_RTX4050', 'rtx4050'],
-      [/\brtx\s*3060\b/i, 'GPU_RTX3060', 'rtx3060'],
+      [/\brtx\s*30[89]0(?:\s*ti)?\b/i, 'GPU_RTX3080_90', 'rtx3080'],
+      [/\brtx\s*3070(?:\s*ti)?\b/i, 'GPU_RTX3070', 'rtx3070'],
+      [/\brtx\s*3060(?:\s*ti)?\b/i, 'GPU_RTX3060', 'rtx3060'],
       [/\brtx\s*3050\b/i, 'GPU_RTX3050', 'rtx3050'],
-      [/\brx\s*[67]600\b/i, 'GPU_RX6600_7600', 'rx6600'],
+      [/\brx\s*(?:6[789]00|7[789]00|90[67]0)(?:\s*(?:xt|xtx|gre))?\b/i, 'GPU_RX_MID_HIGH', 'rx_high'],
+      [/\brx\s*[67]600(?:\s*xt)?\b/i, 'GPU_RX6600_7600', 'rx6600'],
       [/\b(rx\s*vega(?:\s*(?:56|64|8\s*gb))?|vega\s*8\s*gb\s*hbm2|rx\s*(?:590|580|570|560|550|480|470)(?:\s*2048sp)?|gtx\s*(?:1080|1070|1060|1050|980|970|960|950|750)(?:\s*ti)?|gt\s*(?:1030|730|710|610)|r[79]\s*\d{3})\b/i, 'GPU_OBSOLETE', 'old_gpu']
     ];
     for (const [pat, tokName, sig] of gpuPatterns) {
@@ -915,11 +921,23 @@
       }
     }
 
+    if (/\bddr\s*5\b|\bam\s*5\b/i.test(hw)) {
+      if (/\b32\s*(?:gb|гб)\s*(?:ddr\s*5)?|ddr\s*5\s*32/i.test(hw)) toks.push('RAM_DDR5_32');
+      else if (/\b16\s*(?:gb|гб)\s*(?:ddr\s*5)?|ddr\s*5\s*16/i.test(hw)) toks.push('RAM_DDR5_16');
+      else toks.push('RAM_DDR5');
+    }
+
     if (/(?:^|\s)(?:8|10|12|14|16|24)\s*[-]?\s*ядер/i.test(ru)) {
       toks.push('CUE_CORE_COUNT_HYPE');
     }
 
-    if (/(?:^|\s)(?:64|128)\s*(?:gb|гб)(?:\s|$)/i.test(hw) || /(?:^|\s)(?:2048|4096)\s*(?:gb|гб)(?:\s|$)/i.test(hw) || /(?:^|\s)(?:15000|20000|25000|30000)\s*(?:mah|мач)/i.test(ru)) {
+    if (
+      /(?:^|[\s,(/|•])(?:64|128)\s*(?:gb|гб|gб)/i.test(hw) ||
+      /(?:^|[\s,(/|•])(?:2048|4096)\s*(?:gb|гб)/i.test(hw) ||
+      /(?:^|[\s,(/|•])(?:2|4)\s*(?:tb|тб)(?:\s|$|[,)/|•])/i.test(hw) ||
+      /(?:^|[\s,(/|•])(?:15000|20000|25000|30000)\s*(?:mah|мач|ма\.?ч)/i.test(ru) ||
+      /(?:4k\s*[-•/]?\s*(?:144|165|240)\s*(?:hz|гц)|240\s*(?:hz|гц).*4k)/i.test(ru)
+    ) {
       toks.push('CUE_UNREAL_SPECS');
     }
 
@@ -938,19 +956,19 @@
 
   const CPU_USD = {
     CPU_I3_MOD: 100,
-    CPU_I5_GEN12: 140,
-    CPU_I5_GEN13: 195,
-    CPU_I5_GEN14: 225,
-    CPU_I5_MOD: 165,
-    CPU_I7_GEN12: 280,
-    CPU_I7_GEN13: 360,
-    CPU_I7_GEN14: 410,
-    CPU_I7_MOD: 320,
-    CPU_I9_GEN14: 600,
-    CPU_I9_MOD: 520,
-    CPU_R5_MOD: 140,
-    CPU_R7_MOD: 260,
-    CPU_R7_X3D: 490,
+    CPU_I5_GEN12: 120,
+    CPU_I5_GEN13: 175,
+    CPU_I5_GEN14: 210,
+    CPU_I5_MOD: 150,
+    CPU_I7_GEN12: 260,
+    CPU_I7_GEN13: 340,
+    CPU_I7_GEN14: 395,
+    CPU_I7_MOD: 300,
+    CPU_I9_GEN14: 580,
+    CPU_I9_MOD: 500,
+    CPU_R5_MOD: 155,
+    CPU_R7_MOD: 270,
+    CPU_R7_X3D: 450,
     CPU_ULTRA: 340,
     CPU_OLD_INTEL: 55,
     CPU_XEON: 45,
@@ -959,20 +977,24 @@
 
   const GPU_USD = {
     GPU_OBSOLETE: 85,
-    GPU_RTX3050: 235,
+    GPU_RTX3050: 240,
     GPU_RTX3060: 310,
-    GPU_RX6600_7600: 270,
-    GPU_RTX4050: 320,
-    GPU_RTX4060: 370,
-    GPU_RTX4060TI: 480,
-    GPU_RTX4070: 690,
-    GPU_RTX5060: 440,
-    GPU_RTX5060TI: 560,
-    GPU_RTX5070: 750,
-    GPU_RTX5080_90: 1350
+    GPU_RTX3070: 350,
+    GPU_RTX3080_90: 520,
+    GPU_RX6600_7600: 290,
+    GPU_RX_MID_HIGH: 560,
+    GPU_RTX4050: 340,
+    GPU_RTX4060: 420,
+    GPU_RTX4060TI: 540,
+    GPU_RTX4070: 780,
+    GPU_RTX4080_90: 1350,
+    GPU_RTX5060: 650,
+    GPU_RTX5060TI: 820,
+    GPU_RTX5070: 1150,
+    GPU_RTX5080_90: 1850
   };
 
-  function estimateFairPriceRub(allTokens, usdToRub = 90.0) {
+  function estimateFairPriceRub(allTokens, usdToRub = 90.0, rawCombinedText = '') {
     const tokSet = new Set(allTokens);
     const isLaptop = tokSet.has('IS_LAPTOP');
 
@@ -986,13 +1008,26 @@
     }
     if (cpuUsd === 0 && gpuUsd === 0) return 0;
 
+    // December 2026 global DRAM/HBM shortage RAM pricing (both DDR4 & DDR5 surged!)
+    // DDR4 16GB ~$125 | DDR4 32GB ~$200 | DDR5 16GB ~$205 | DDR5 32GB ~$440
+    const hwAll = normalizeForHardware(rawCombinedText);
+    const has32Gb = /\b32\s*(?:gb|гб)\b/i.test(hwAll);
+    let ramUsd = 125; // Default 16GB DDR4
+    if (tokSet.has('RAM_DDR5_32')) ramUsd = 440;
+    else if (tokSet.has('RAM_DDR5_16')) ramUsd = 205;
+    else if (tokSet.has('RAM_DDR5')) ramUsd = has32Gb ? 440 : 205;
+    else if (has32Gb) ramUsd = 200; // 32GB DDR4
+
     let baseUsd = 0;
     if (isLaptop) {
+      // Laptop: chassis + display + battery + cooling + seller margin + RAM tier share
+      const laptopRamAdj = Math.round((ramUsd - 125) * 0.55);
       baseUsd = gpuUsd >= 200
-        ? 380 + Math.trunc(cpuUsd * 0.75) + Math.trunc(gpuUsd * 1.15)
-        : 240 + Math.trunc(cpuUsd * 0.9);
+        ? 480 + Math.trunc(cpuUsd * 0.75) + Math.trunc(gpuUsd * 1.05) + laptopRamAdj
+        : 340 + Math.trunc(cpuUsd * 0.9) + Math.round(laptopRamAdj * 0.7);
     } else {
-      baseUsd = 260 + cpuUsd + gpuUsd;
+      // Desktop PC: mobo + SSD + PSU + case + cooler + fair seller/marketplace margin (~$350) + CPU + GPU + 2026 RAM
+      baseUsd = 350 + cpuUsd + gpuUsd + ramUsd;
     }
     return Math.round(baseUsd * usdToRub);
   }
@@ -1029,6 +1064,40 @@
     return prices.length % 2 === 1 ? prices[mid] : Math.round((prices[mid - 1] + prices[mid]) / 2);
   }
 
+  // Regional retail multiplier vs global USD baseline (e.g. Russia parallel import vs Kazakhstan direct retail)
+  const REGIONAL_MARKET_MULT = {
+    RUB: 1.12,
+    KZT: 0.96,
+    BYN: 1.06,
+    UZS: 1.05,
+    AMD: 1.02,
+    KGS: 1.02,
+    USD: 1.0,
+    EUR: 1.08
+  };
+
+  const CURRENCY_SYMBOL = {
+    RUB: '₽',
+    KZT: '₸',
+    BYN: 'BYN',
+    UZS: 'сум',
+    AMD: '֏',
+    KGS: 'сом',
+    USD: '$',
+    EUR: '€'
+  };
+
+  function parseNativePrice(priceText) {
+    if (typeof priceText === 'number' && Number.isFinite(priceText)) return Math.round(priceText);
+    if (!priceText) return 0;
+    const str = String(priceText);
+    if (/(?:[×xх*]\s*\d+\s*мес|\/\s*мес|в\s*мес)/i.test(str)) return 0;
+    const numMatch = str.replace(/[\s\u00A0\u2009]+/g, '').match(/\d+(?:[.,]\d{1,2})?/);
+    if (!numMatch) return 0;
+    const val = parseFloat(numMatch[0].replace(',', '.'));
+    return val > 0 ? val : 0;
+  }
+
   function encodeForTransformer(
     { title = '', specs = '', description = '', ocrText = '', price = '', fxRates = null, hostname = '', marketPriceRub = 0 },
     maxLen = 36
@@ -1037,18 +1106,29 @@
     const s = extractSlotFieldTokens(`${specs} ${description}`);
     const o = extractSlotFieldTokens(ocrText);
 
-    const priceRub = parsePriceToRub(price, fxRates, hostname);
+    const rates = { ...DEFAULT_RATES_PER_RUB, ...(fxRates || {}) };
     const currency = detectCurrency(price, hostname);
-    const usdPerRub = (fxRates && fxRates.USD) || DEFAULT_RATES_PER_RUB.USD;
+    const currencySymbol = CURRENCY_SYMBOL[currency] || currency;
+    const perRub = rates[currency] || 1;
+    const usdPerRub = rates.USD || DEFAULT_RATES_PER_RUB.USD;
     const usdToRub = usdPerRub > 0 ? 1 / usdPerRub : 90.0;
+    const usdToNative = usdToRub * perRub;
+    const regionMult = REGIONAL_MARKET_MULT[currency] || 1.0;
 
-    const fairPriceRub =
+    const nativePrice = Math.round(parseNativePrice(price));
+    const priceRub = parsePriceToRub(price, fxRates, hostname);
+
+    // Compute fair price directly in native currency (USD baseline + Dec 2026 DDR4/DDR5 RAM * live USD->native rate * regional factor)
+    const combinedRaw = `${title} ${specs} ${description} ${ocrText}`;
+    const fairPriceNative =
       marketPriceRub && marketPriceRub > 0
-        ? Math.round(marketPriceRub)
-        : estimateFairPriceRub([...t.toks, ...s.toks, ...o.toks], usdToRub);
+        ? Math.round(marketPriceRub * perRub)
+        : Math.round(estimateFairPriceRub([...t.toks, ...s.toks, ...o.toks], usdToNative, combinedRaw) * regionMult);
 
-    const priceRatio = priceRub > 0 && fairPriceRub > 0 ? Number((priceRub / fairPriceRub).toFixed(2)) : null;
-    const globalToks = [priceToToken(priceRub), ratioToToken(priceRub, fairPriceRub)];
+    const fairPriceRub = fairPriceNative > 0 ? Math.round(fairPriceNative / perRub) : 0;
+    const priceRatio =
+      nativePrice > 0 && fairPriceNative > 0 ? Number((nativePrice / fairPriceNative).toFixed(2)) : null;
+    const globalToks = [priceToToken(priceRub), ratioToToken(nativePrice, fairPriceNative)];
 
     if (t.cpuSigs.length && s.cpuSigs.length && !t.cpuSigs.some((x) => s.cpuSigs.includes(x))) {
       globalToks.push('CUE_CPU_CONFLICT');
@@ -1088,11 +1168,14 @@
     return {
       tokenIds: tokenIds.slice(0, maxLen),
       segmentIds: segmentIds.slice(0, maxLen),
+      nativePrice,
+      fairPriceNative,
       priceRub,
       fairPriceRub,
       priceRatio,
       usdToRub: Math.round(usdToRub * 10) / 10,
       currency,
+      currencySymbol,
       debugTokens
     };
   }

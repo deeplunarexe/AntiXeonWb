@@ -8,7 +8,7 @@
     enableOnnxOcr: true,
     enableTransformer: true,
     localOnlyMode: false,
-    enableHeavyArtillery: false,
+    forceGeminiAnalysis: false,
     isRfUser: false
   };
 
@@ -23,7 +23,7 @@
       'enableOnnxOcr',
       'enableTransformer',
       'localOnlyMode',
-      'enableHeavyArtillery',
+      'forceGeminiAnalysis',
       'isRfUser'
     ]);
     const provider = data.aiProvider || 'gemini';
@@ -38,7 +38,7 @@
       enableOnnxOcr: data.enableOnnxOcr !== undefined ? Boolean(data.enableOnnxOcr) : true,
       enableTransformer: data.enableTransformer !== undefined ? Boolean(data.enableTransformer) : true,
       localOnlyMode: Boolean(data.localOnlyMode),
-      enableHeavyArtillery: Boolean(data.enableHeavyArtillery),
+      forceGeminiAnalysis: Boolean(data.forceGeminiAnalysis),
       isRfUser: Boolean(data.isRfUser)
     };
     return { apiKey: cachedApiKey, settings: cachedSettings };
@@ -263,8 +263,8 @@
     const liveRates = await getLiveCurrencyRates();
     const prompt =
       `Курсы: ${liveRates}. RTX 5050-5090 — реальные видеокарты.\n` +
-      `Проверь товар на скам (Xeon, аналог i7/i9, фейк-ноут, демпинг) и адекватность цены (учитывай фото обложки и результаты DuckDuckGo, если они есть).\n` +
-      `Заголовок: ${item.title}\nЦена: ${item.price}\nДанные/OCR/Поиск:\n${(item.specs || '').slice(0, 1800)}\n` +
+      `Проверь товар на скам (Xeon, аналог i7/i9, фейк-ноут, демпинг) и адекватность цены (учитывай фото обложки).\n` +
+      `Заголовок: ${item.title}\nЦена: ${item.price}\nДанные и OCR:\n${(item.specs || '').slice(0, 1800)}\n` +
       `Строго 4 статуса:\n` +
       `"1" = Скам/обман/демпинг;\n` +
       `"2" = Современное честное железо по адекватной цене;\n` +
@@ -379,41 +379,18 @@
       return {
         ...(res || { ok: false }),
         debugTokens: encoded.debugTokens,
+        nativePrice: encoded.nativePrice,
+        fairPriceNative: encoded.fairPriceNative,
         priceRub: encoded.priceRub,
         fairPriceRub: encoded.fairPriceRub,
         priceRatio: encoded.priceRatio,
         usdToRub: encoded.usdToRub,
-        currency: encoded.currency
+        currency: encoded.currency,
+        currencySymbol: encoded.currencySymbol
       };
     } catch (err) {
       return { ok: false, error: err?.message || String(err) };
     }
-  }
-
-  async function runHeavyArtillerySearch(itemData) {
-    if (!cachedSettings.enableHeavyArtillery) return '';
-    try {
-      // Build a concise hardware price query from extracted title / CPU / GPU
-      const profile = window.AntiXeonLocal?.extractHardwareProfile?.(`${itemData.title} ${itemData.rawSpecs}`);
-      const cpu = profile?.specificConsumerCpus?.[0] || profile?.xeonOrServer?.[0] || '';
-      const gpu = profile?.modernGpus?.[0] || profile?.obsoleteGpus?.[0] || '';
-      let query = '';
-      if (cpu && gpu) {
-        query = `${cpu} ${gpu} ПК цена`;
-      } else if (gpu) {
-        query = `${itemData.title.slice(0, 60)} ${gpu} цена`;
-      } else {
-        query = `${itemData.title.slice(0, 75)} цена характеристики`;
-      }
-
-      const res = await chrome.runtime.sendMessage({ type: 'DDG_SEARCH', query });
-      if (res && res.ok && res.text) {
-        return `РЕЗУЛЬТАТЫ ПОИСКА DUCKDUCKGO ("${query}"):\n${res.text}`;
-      }
-    } catch (err) {
-      console.warn('[AntiXeonWb] DuckDuckGo search error:', err);
-    }
-    return '';
   }
 
   function getOriginalImageUrl(imgElement) {
@@ -539,30 +516,82 @@
         finalNeedsGemini = !finalDecided;
         finalSource = ocrText ? 'transformer+ocr' : 'transformer';
 
-        if (!fullLocalResult.decided || fullLocalResult.statusCode !== tfRes.statusCode) {
-          const toks = tfRes.debugTokens || [];
-          const hints = [];
-          if (toks.includes('IS_LAPTOP')) hints.push('ноутбук');
-          if (toks.includes('GPU_RTX5080_90')) hints.push('RTX 5080/5090');
-          if (toks.includes('CUE_UNREAL_SPECS')) hints.push('нереальные ТТХ');
-          if (toks.includes('CPU_FAKE_ULTRA')) hints.push('фейковый Core Ultra');
-          if (toks.includes('CUE_ANALOG')) hints.push('уловка «аналог»');
-          if (priceRub > 0) hints.push(`≈${priceRub.toLocaleString('ru-RU')} ₽`);
-          if (tfRes.fairPriceRub > 0 && tfRes.priceRatio) {
-            hints.push(`рынок ≈${tfRes.fairPriceRub.toLocaleString('ru-RU')} ₽, ×${tfRes.priceRatio}`);
-          }
-          const hintStr = hints.length ? ` (${hints.join(', ')})` : '';
+        // Deterministic guard: never allow "Optimal (2)" on obsolete hardware or >=1.40x overprice!
+        const toks = tfRes.debugTokens || [];
+        const hasObsoleteTok =
+          toks.includes('CPU_OLD_INTEL') || toks.includes('CPU_LOW_END') || toks.includes('GPU_OBSOLETE');
+        const ratio = tfRes.priceRatio || 0;
 
+        if (finalStatus !== '1') {
+          if (hasObsoleteTok) {
+            if (ratio >= 1.5) {
+              finalStatus = '3';
+            } else {
+              finalStatus = '4';
+            }
+          } else if (ratio >= 1.45 && finalStatus === '2') {
+            finalStatus = '3';
+          }
+        }
+
+        const hints = [];
+        if (toks.includes('IS_LAPTOP')) hints.push('ноутбук');
+        if (toks.includes('GPU_RTX5080_90')) hints.push('RTX 5080/5090');
+        if (toks.includes('CUE_UNREAL_SPECS')) hints.push('нереальные ТТХ');
+        if (toks.includes('CPU_FAKE_ULTRA')) hints.push('фейковый Core Ultra');
+        if (toks.includes('CUE_ANALOG')) hints.push('уловка «аналог»');
+        if (hasObsoleteTok) hints.push('устаревшее/слабое железо');
+        const sym = tfRes.currencySymbol || '₽';
+        const dispPrice = tfRes.nativePrice || priceRub;
+        const dispFair = tfRes.fairPriceNative || tfRes.fairPriceRub;
+        if (dispPrice > 0) hints.push(`цена ${dispPrice.toLocaleString('ru-RU')} ${sym}`);
+        if (dispFair > 0 && ratio) {
+          hints.push(`рынок ≈${dispFair.toLocaleString('ru-RU')} ${sym} (×${ratio})`);
+        }
+        const hintStr = hints.length ? ` (${hints.join(', ')})` : '';
+
+        if (!fullLocalResult.decided || fullLocalResult.statusCode !== finalStatus || ratio >= 1.4 || hasObsoleteTok) {
           if (finalStatus === '1') {
             finalExplanation = `Трансформер (${finalConf}%): высокий риск скама / демпинга${hintStr}.`;
           } else if (finalStatus === '3') {
-            finalExplanation = `Трансформер (${finalConf}%): железо честное, но цена заметно завышена${hintStr}.`;
+            finalExplanation = hasObsoleteTok
+              ? `Устаревшее железо + оверпрайс${hintStr}.`
+              : `Высокая цена / оверпрайс${hintStr}.`;
           } else if (finalStatus === '4') {
-            finalExplanation = `Трансформер (${finalConf}%): устаревшие комплектующие прошлых лет${hintStr}.`;
+            finalExplanation = `Устаревшее железо${hintStr}.`;
           } else {
             finalExplanation = `Трансформер (${finalConf}%): характеристики и цена выглядят адекватно${hintStr}.`;
           }
         }
+
+        // Append compact metrics line (detected CPU/GPU + Transformer probabilities)
+        const d = fullLocalResult.diagnostics || {};
+        const allCpus = Array.from(
+          new Set([
+            ...(d.titleProfile?.specificConsumerCpus || []),
+            ...(d.specsProfile?.specificConsumerCpus || []),
+            ...(d.titleProfile?.oldConsumerCpus || []),
+            ...(d.specsProfile?.oldConsumerCpus || []),
+            ...(d.titleProfile?.lowEndCpus || []),
+            ...(d.specsProfile?.lowEndCpus || []),
+            ...(d.titleProfile?.xeonOrServer || []),
+            ...(d.specsProfile?.xeonOrServer || [])
+          ])
+        );
+        const allGpus = Array.from(
+          new Set([
+            ...(d.titleProfile?.modernGpus || []),
+            ...(d.specsProfile?.modernGpus || []),
+            ...(d.titleProfile?.obsoleteGpus || []),
+            ...(d.specsProfile?.obsoleteGpus || [])
+          ])
+        );
+        const cpuStr = allCpus.length ? allCpus.slice(0, 2).join('/') : 'не распознан';
+        const gpuStr = allGpus.length ? allGpus.slice(0, 2).join('/') : 'встройка/нет';
+        const p = tfRes.probs || {};
+        finalExplanation +=
+          ` | 📊 CPU: ${cpuStr} • GPU: ${gpuStr}` +
+          ` | 🧠 🔴${p.scam ?? 0}% 🟢${p.honest ?? 0}% 🟡${p.overprice ?? 0}% 🟣${p.obsolete ?? 0}%`;
       }
     }
 
@@ -587,6 +616,7 @@
 
   async function analyzeItemsCascade(parsedItems, apiKey) {
     const useGemini = Boolean(apiKey) && !cachedSettings.localOnlyMode;
+    const forceCloud = useGemini && cachedSettings.forceGeminiAnalysis;
     const finalResults = new Array(parsedItems.length);
     const toEscalate = [];
 
@@ -596,6 +626,13 @@
         continue;
       }
       const item = parsedItems[i];
+      if (forceCloud) {
+        if (cachedSettings.aiProvider === 'gemini') {
+          item.base64Img = await compressCardImageToBase64(item.firstImg);
+        }
+        toEscalate.push({ idx: i, item, localFallback: { statusCode: '2', explanation: 'Нет ответа ИИ' } });
+        continue;
+      }
       const localRes = await analyzeCardLocallyWithOcr(item);
 
       if (localRes.decided && !localRes.needsGemini) {
@@ -780,36 +817,23 @@
       .filter(Boolean);
 
     selectedBtn.disabled = true;
-    const useHeavy = Boolean(effectiveKey) && !cachedSettings.localOnlyMode && cachedSettings.enableHeavyArtillery;
-    selectedBtn.innerText = useHeavy
-      ? `💥 Тяжёлая артиллерия (${cards.length} шт)...`
-      : `👁️ Сверка + OCR ${cards.length} шт...`;
+    selectedBtn.innerText = `👁️ Сверка + OCR ${cards.length} шт...`;
 
     try {
       const parsedItems = await Promise.all(cards.map((card, index) => extractCardData(card, index)));
       let results;
 
       const provider = cachedSettings.aiProvider || 'gemini';
-      const canUseVisionSingle = Boolean(effectiveKey) && !cachedSettings.localOnlyMode && (useHeavy || provider === 'openrouter');
+      const canUseVisionSingle = Boolean(effectiveKey) && !cachedSettings.localOnlyMode && (provider === 'gemini' || provider === 'openrouter');
 
       if (canUseVisionSingle) {
-        const fxRates = await getLiveFxRatesPerRub();
-        // Single/selected cards: OpenRouter uses live :free VL models + optional DuckDuckGo Heavy Artillery (feeds median price into Transformer too!)
         results = await Promise.all(
           parsedItems.map(async (itemData) => {
-            const [ddgText, base64Img] = await Promise.all([
-              useHeavy ? runHeavyArtillerySearch(itemData) : Promise.resolve(''),
-              provider === 'gemini' || provider === 'openrouter'
-                ? compressCardImageToBase64(itemData.firstImg)
-                : Promise.resolve(null)
+            const [localRes, base64Img] = await Promise.all([
+              analyzeCardLocallyWithOcr(itemData),
+              compressCardImageToBase64(itemData.firstImg)
             ]);
-            const ddgMedianRub =
-              ddgText && typeof window.AntiXeonLocal?.extractMedianPriceRubFromDdg === 'function'
-                ? window.AntiXeonLocal.extractMedianPriceRubFromDdg(ddgText, fxRates)
-                : 0;
-            const localRes = await analyzeCardLocallyWithOcr(itemData, ddgMedianRub);
-            // Hard Xeon rule still short-circuits locally
-            if (localRes.decided && localRes.statusCode === '1' && localRes.confidence >= 95 && !useHeavy) {
+            if (!cachedSettings.forceGeminiAnalysis && localRes.decided && localRes.statusCode === '1' && localRes.confidence >= 95) {
               return {
                 statusCode: localRes.statusCode,
                 explanation: localRes.explanation,
@@ -818,14 +842,14 @@
             }
             const enrichedItem = {
               ...itemData,
-              specs: `${itemData.specs}${localRes.ocrText ? ` | OCR ОБЛОЖКИ: ${localRes.ocrText}` : ''}${ddgText ? `\n${ddgText}` : ''}`.slice(0, 2600)
+              specs: `${itemData.specs}${localRes.ocrText ? ` | OCR ОБЛОЖКИ: ${localRes.ocrText}` : ''}`.slice(0, 2200)
             };
             try {
               const gRes =
                 provider === 'gemini'
                   ? await analyzeSelectedWithGeminiVision(enrichedItem, base64Img, effectiveKey)
                   : await analyzeSingleWithOpenAICompat(enrichedItem, effectiveKey, provider, base64Img);
-              return { ...gRes, source: ddgText ? `${provider}+ddg` : provider };
+              return { ...gRes, source: provider };
             } catch (err) {
               return {
                 statusCode: localRes.statusCode,
@@ -849,9 +873,7 @@
       updateSelectedButtonState();
       updateFilterButtonState();
 
-      document.getElementById('panel-status-text').innerText = useHeavy
-        ? `💥 Выбранные ${cards.length} товаров проверены через DuckDuckGo + Gemini Vision!`
-        : `✅ Выбранные ${cards.length} товаров проверены (ТТХ + Transformer + OCR)!`;
+      document.getElementById('panel-status-text').innerText = `✅ Выбранные ${cards.length} товаров проверены (ТТХ + Transformer + OCR)!`;
     } catch (err) {
       document.getElementById('panel-status-text').innerText = `Ошибка анализа: ${err.message || 'Запрос отклонен'}`;
       selectedBtn.disabled = false;
@@ -943,9 +965,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts }],
-          generationConfig: {
-            responseMimeType: 'application/json'
-          }
+          generationConfig: { responseMimeType: 'application/json' }
         })
       }
     );
@@ -959,7 +979,7 @@
     const rawText = responseData.candidates[0].content.parts[0].text.trim();
 
     try {
-      const parsed = JSON.parse(rawText);
+      const parsed = extractJsonFromText(rawText) || {};
       const reason = parsed.reason || 'Всё честно';
       return {
         statusCode: reconcileStatusWithReason(parsed.status || '2', reason),
@@ -1599,25 +1619,19 @@ ${liveRates}
     }
 
     const sourceTag =
-      source === 'gemini+ddg'
-        ? 'Gemini + DuckDuckGo 💥'
-        : source === 'openrouter+ddg'
-          ? 'OpenRouter + DuckDuckGo 💥'
-          : source === 'groq+ddg'
-            ? 'Groq + DuckDuckGo 💥'
-            : source === 'gemini'
-              ? 'Gemini AI'
-              : source === 'openrouter'
-                ? 'OpenRouter (Free)'
-                : source === 'groq'
-                  ? 'Groq AI'
-                  : source === 'transformer+ocr'
-                    ? 'Локально: Transformer + ONNX OCR'
-                    : source === 'transformer'
-                      ? 'Локально: Transformer (20K)'
-                      : source === 'local+ocr'
-                        ? 'Локально: Fuzzy + ONNX OCR'
-                        : 'Локально: Fuzzy + ТТХ';
+      source === 'gemini'
+        ? 'Gemini AI'
+        : source === 'openrouter'
+          ? 'OpenRouter (Free)'
+          : source === 'groq'
+            ? 'Groq AI'
+            : source === 'transformer+ocr'
+              ? 'Локально: Transformer + ONNX OCR'
+              : source === 'transformer'
+                ? 'Локально: Transformer (20K)'
+                : source === 'local+ocr'
+                  ? 'Локально: Fuzzy + ONNX OCR'
+                  : 'Локально: Fuzzy + ТТХ';
 
     let formattedExp = explanation || '';
     if (formattedExp.includes('скрыт') || formattedExp.includes('не указ') || formattedExp.includes('неполн') || formattedExp.includes('отсутству')) {

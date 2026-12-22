@@ -8,7 +8,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const enableTransformerCb = document.getElementById('enableTransformer');
   const enableOnnxOcrCb = document.getElementById('enableOnnxOcr');
   const localOnlyModeCb = document.getElementById('localOnlyMode');
-  const enableHeavyArtilleryCb = document.getElementById('enableHeavyArtillery');
+  const forceGeminiAnalysisCb = document.getElementById('forceGeminiAnalysis');
+  const geminiAnalysisRow = document.getElementById('geminiAnalysisRow');
   const isRfUserCb = document.getElementById('isRfUser');
   const rfNotice = document.getElementById('rfNotice');
   const providerTabs = Array.from(document.querySelectorAll('.provider-tab'));
@@ -47,6 +48,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!el) return;
       el.classList.toggle('hidden', key !== provider);
     });
+
+    geminiAnalysisRow?.classList.toggle('hidden', provider !== 'gemini');
   }
 
   function renderRfState(isRf) {
@@ -69,7 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
       'enableTransformer',
       'enableOnnxOcr',
       'localOnlyMode',
-      'enableHeavyArtillery',
+      'forceGeminiAnalysis',
       'isRfUser'
     ],
     (result) => {
@@ -93,8 +96,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (localOnlyModeCb) {
         localOnlyModeCb.checked = Boolean(result.localOnlyMode);
       }
-      if (enableHeavyArtilleryCb) {
-        enableHeavyArtilleryCb.checked = Boolean(result.enableHeavyArtillery);
+      if (forceGeminiAnalysisCb) {
+        forceGeminiAnalysisCb.checked = Boolean(result.forceGeminiAnalysis);
       }
     }
   );
@@ -148,12 +151,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  enableHeavyArtilleryCb?.addEventListener('change', () => {
-    chrome.storage.local.set({ enableHeavyArtillery: enableHeavyArtilleryCb.checked }, () => {
+  forceGeminiAnalysisCb?.addEventListener('change', () => {
+    chrome.storage.local.set({ forceGeminiAnalysis: forceGeminiAnalysisCb.checked }, () => {
       showStatus(
-        enableHeavyArtilleryCb.checked
-          ? 'Тяжёлая артиллерия включена 💥 (DuckDuckGo + ИИ для выбранных карточек)'
-          : 'Тяжёлая артиллерия отключена',
+        forceGeminiAnalysisCb.checked
+          ? 'Включён прямой анализ всех карточек через Gemini ✨'
+          : 'Возвращён гибридный режим (Локалка → Gemini для спорных)',
         'info'
       );
     });

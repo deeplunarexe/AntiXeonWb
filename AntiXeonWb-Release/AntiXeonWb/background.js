@@ -1,7 +1,6 @@
 /**
  * AntiXeonWb — MV3 Background Service Worker
- * 1. Manages Offscreen Document for local ONNX OCR & MicroCrossTransformer (20K ONNX).
- * 2. Provides DuckDuckGo live web search ("Heavy Artillery") for single-card Gemini price/hardware verification.
+ * Manages Offscreen Document for local ONNX OCR & MicroCrossTransformer (20K ONNX).
  */
 
 const OFFSCREEN_DOCUMENT_PATH = 'offscreen.html';
@@ -35,70 +34,6 @@ async function ensureOffscreenDocument() {
     await creatingOffscreenPromise;
   } finally {
     creatingOffscreenPromise = null;
-  }
-}
-
-function decodeHtmlEntities(str) {
-  return String(str || '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;|&#39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-async function searchDuckDuckGo(query) {
-  if (!query || !query.trim()) return { ok: false, results: [], text: '' };
-  try {
-    const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query.trim())}`;
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Accept: 'text/html'
-      }
-    });
-    if (!res.ok) {
-      return { ok: false, results: [], text: '', error: `HTTP ${res.status}` };
-    }
-    const html = await res.text();
-
-    // Extract titles and snippets from DDG HTML results
-    const titles = [];
-    const snippets = [];
-    let m;
-
-    const titleRe = /class="result__a"[^>]*>([\s\S]*?)<\/a>/gi;
-    while ((m = titleRe.exec(html)) !== null && titles.length < 6) {
-      const clean = decodeHtmlEntities(m[1]);
-      if (clean) titles.push(clean);
-    }
-
-    const snippetRe = /class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
-    while ((m = snippetRe.exec(html)) !== null && snippets.length < 6) {
-      const clean = decodeHtmlEntities(m[1]);
-      if (clean) snippets.push(clean);
-    }
-
-    const results = [];
-    const count = Math.min(5, Math.max(titles.length, snippets.length));
-    for (let i = 0; i < count; i++) {
-      results.push({
-        title: titles[i] || '',
-        snippet: snippets[i] || ''
-      });
-    }
-
-    const formatted = results
-      .map((r, idx) => `${idx + 1}. ${r.title}${r.snippet ? ` — ${r.snippet}` : ''}`)
-      .join('\n');
-
-    return { ok: results.length > 0, results, text: formatted };
-  } catch (err) {
-    return { ok: false, results: [], text: '', error: err?.message || String(err) };
   }
 }
 
@@ -138,13 +73,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ ok: false, error: err?.message || String(err) });
       }
     })();
-    return true;
-  }
-
-  if (message.type === 'DDG_SEARCH') {
-    searchDuckDuckGo(message.query)
-      .then((res) => sendResponse(res))
-      .catch((err) => sendResponse({ ok: false, results: [], text: '', error: err?.message || String(err) }));
     return true;
   }
 

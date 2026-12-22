@@ -54,17 +54,6 @@
         </span>
       </label>
 
-      <label class="switch-row accent-row">
-        <div class="switch-info">
-          <span class="switch-label">💥 Тяжёлая артиллерия (DuckDuckGo)</span>
-          <span class="switch-desc">Для одиночных проверок: гуглит актуальные цены и отдаёт ИИ</span>
-        </div>
-        <span class="switch">
-          <input type="checkbox" id="enableHeavyArtillery" />
-          <span class="slider slider-accent"></span>
-        </span>
-      </label>
-
       <button id="warmupOcrBtn" class="btn subtle">⚡ Прогреть ONNX OCR (~14 МБ, 1 раз)</button>
     </div>
 
@@ -107,6 +96,17 @@
         <button id="saveBtn" class="btn primary">Сохранить</button>
         <button id="testBtn" class="btn secondary">Проверить</button>
       </div>
+
+      <label class="switch-row accent-row" id="geminiAnalysisRow" style="margin-top: 8px; margin-bottom: 0;">
+        <div class="switch-info">
+          <span class="switch-label">✨ Прямой анализ через Gemini</span>
+          <span class="switch-desc">Отправляет все карточки сразу в Gemini (в обход локалки)</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="forceGeminiAnalysis" />
+          <span class="slider slider-accent"></span>
+        </span>
+      </label>
     </div>
 
     <div class="btn-row compact">
@@ -120,7 +120,7 @@
       <h4>ℹ️ Как работает проверка:</h4>
       <p>1. <strong>Локально:</strong> Fuzzy + ONNX OCR + 20K трансформер мгновенно отсекают Xeon, фейк-ноуты и подмены без траты токенов.</p>
       <p>2. <strong>Гибрид:</strong> спорные карточки и дорогие сборки (≥ 100 000 ₽) отправляются в выбранный ИИ (Gemini / OpenRouter / Groq).</p>
-      <p>3. <strong>Тяжёлая артиллерия:</strong> при выборе карточки кружком ◯ делает живой поиск в DuckDuckGo по ценам и передаёт результаты в ИИ.</p>
+      <p>3. <strong>Точечная проверка ◯:</strong> анализирует обложку через Vision-модель (Gemini или живые бесплатные VL-модели OpenRouter).</p>
       <p class="warning-text">⚠️ Всегда перепроверяйте характеристики и отзывы перед покупкой!</p>
     </div>
 
