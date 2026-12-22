@@ -834,7 +834,7 @@
       const digits = parseInt(model.replace(/\D/g, ''), 10);
       if (digits >= 2020 && digits <= 2030) continue;
       cpuSigs.push(`${tier}-${digits}`);
-      if (digits >= 10000 || (digits >= 8000 && digits <= 9999)) {
+      if (digits >= 10000) {
         toks.push(`CPU_${tier.toUpperCase()}_MOD`);
         if (tier === 'i5' && digits >= 12000 && digits < 13000) toks.push('CPU_I5_GEN12');
         else if (tier === 'i5' && digits >= 13000 && digits < 14000) toks.push('CPU_I5_GEN13');
@@ -843,7 +843,7 @@
         else if (tier === 'i7' && digits >= 13000 && digits < 14000) toks.push('CPU_I7_GEN13');
         else if (tier === 'i7' && digits >= 14000) toks.push('CPU_I7_GEN14');
         else if (tier === 'i9' && digits >= 14000) toks.push('CPU_I9_GEN14');
-      } else if (digits >= 2000 && digits <= 7999) {
+      } else if (digits >= 2000 && digits <= 9999) {
         toks.push('CPU_OLD_INTEL');
       }
     }
@@ -861,9 +861,10 @@
       const tier = m[1];
       const model = m[2].toLowerCase();
       const digits = parseInt(model.replace(/\D/g, ''), 10);
-      if (digits < 200 || (digits >= 1000 && digits < 2000)) continue;
+      if (digits < 200) continue;
       cpuSigs.push(`r${tier}-${digits}`);
-      if (model.includes('x3d')) toks.push('CPU_R7_X3D');
+      if (digits >= 1000 && digits < 3000) toks.push('CPU_OLD_INTEL');
+      else if (model.includes('x3d')) toks.push('CPU_R7_X3D');
       else if (tier === '5') toks.push('CPU_R5_MOD');
       else toks.push('CPU_R7_MOD');
     }
@@ -882,7 +883,7 @@
       }
     }
 
-    if (/\b(celeron|pentium|intel\s*n(?:95|97|100|5095)|j4125|fx\s*-?\s*8\d{3})\b/i.test(hw)) {
+    if (/\b(celeron(?:\s*[nj]\d{3,4})?|pentium(?:\s*[gnj]\d{3,4})?|intel\s*n(?:95|97|100|3350|4020|5095|5105)|j4125|fx\s*-?\s*[468]\d{3}|athlon\s*\d{3,4}[a-z]*)\b/i.test(hw)) {
       toks.push('CPU_LOW_END');
       cpuSigs.push('low_end');
     }
@@ -903,7 +904,7 @@
       [/\brtx\s*3060\b/i, 'GPU_RTX3060', 'rtx3060'],
       [/\brtx\s*3050\b/i, 'GPU_RTX3050', 'rtx3050'],
       [/\brx\s*[67]600\b/i, 'GPU_RX6600_7600', 'rx6600'],
-      [/\b(rx\s*vega(?:\s*(?:56|64|8\s*gb))?|vega\s*8\s*gb\s*hbm2|rx\s*(?:580|570|550)|gtx\s*(?:1060|1050|960|750)|gt\s*(?:730|710|1030))\b/i, 'GPU_OBSOLETE', 'old_gpu']
+      [/\b(rx\s*vega(?:\s*(?:56|64|8\s*gb))?|vega\s*8\s*gb\s*hbm2|rx\s*(?:590|580|570|560|550|480|470)(?:\s*2048sp)?|gtx\s*(?:1080|1070|1060|1050|980|970|960|950|750)(?:\s*ti)?|gt\s*(?:1030|730|710|610)|r[79]\s*\d{3})\b/i, 'GPU_OBSOLETE', 'old_gpu']
     ];
     for (const [pat, tokName, sig] of gpuPatterns) {
       if (pat.test(hw)) {

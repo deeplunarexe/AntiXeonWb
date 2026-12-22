@@ -37,14 +37,30 @@
   border: 1.5px solid #fcd34d !important;
 }
 
-.anti-scam-badge.status-4 {
-  background-color: #faf5ff !important;
+.anti-scam-badge.status-4,
+.anti-scam-badge.obsolete {
+  background-color: #f3e8ff !important;
   color: #6b21a8 !important;
-  border: 1.5px solid #c084fc !important;
+  border: 1.5px solid #a855f7 !important;
 }
 
-.anti-scam-badge.caution .info-icon {
+.anti-scam-badge.ok .info-icon,
+.anti-scam-badge.status-2 .info-icon {
+  background-color: #16a34a;
+}
+
+.anti-scam-badge.caution .info-icon,
+.anti-scam-badge.status-3 .info-icon {
   background-color: #d97706;
+}
+
+.anti-scam-badge.status-4 .info-icon,
+.anti-scam-badge.obsolete .info-icon {
+  background-color: #9333ea;
+}
+
+.anti-scam-tooltip.tooltip-status-4 h4 {
+  color: #c084fc;
 }
 
 .anti-scam-badge .info-icon {

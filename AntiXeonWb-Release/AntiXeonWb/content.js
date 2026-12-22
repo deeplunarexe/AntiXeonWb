@@ -44,6 +44,36 @@
     return { apiKey: cachedApiKey, settings: cachedSettings };
   }
 
+  /**
+   * Guards against LLM returning a status digit that contradicts its own Russian explanation
+   * (e.g. writing "цена соответствует рыночной, обмана нет" with status "3", or "устаревший Celeron" with status "2").
+   */
+  function reconcileStatusWithReason(statusCode, reason) {
+    let code = String(statusCode || '2');
+    const txt = String(reason || '').toLowerCase();
+    if (!txt) return code;
+
+    const saysScam = /(?:скам|подмен|обман|фейк|аналог\s*i|xeon|зеон|демпинг)/i.test(txt) && !/(?:не\s+скам|обмана\s+нет|признаков\s+(?:прямого\s+)?обмана\s+нет)/i.test(txt);
+    const saysObsolete = /(?:устаревш|celeron|pentium|rx\s*580|rx\s*550|gtx\s*1050|gtx\s*960|gt\s*730|прошлых\s+лет|слабый\s+офисный)/i.test(txt);
+    const saysOverprice = /(?:сильно\s+завышен|оверпрайс|цена\s+завышен|переплат|выше\s+рыночн)/i.test(txt);
+    const saysFairPrice = /(?:цена\s+соответствует\s+рыночн|адекватн(?:ая|ой)\s+цен|цена\s+адекватн|нормальн(?:ая|ой)\s+цен)/i.test(txt);
+
+    // Obsolete hardware at honest/fair price -> ALWAYS status "4" (Устаревшее железо), never "2" or "1"
+    if (saysObsolete && !saysScam) {
+      if (saysOverprice && code === '3') return '3';
+      return '4';
+    }
+    // Fair price & no scam & not obsolete, but LLM accidentally put "3" -> status "2"
+    if (code === '3' && saysFairPrice && !saysOverprice && !saysScam && !saysObsolete) {
+      return '2';
+    }
+    // Explicitly says overpriced & not scam, but LLM accidentally put "2" -> status "3"
+    if (code === '2' && saysOverprice && !saysFairPrice && !saysScam) {
+      return '3';
+    }
+    return code;
+  }
+
   function extractJsonFromText(raw) {
     const cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
     try {
@@ -61,6 +91,80 @@
     }
   }
 
+  let cachedOpenRouterFreeModels = null;
+
+  async function getOpenRouterFreeModels(requireVision = false) {
+    const cacheKey = requireVision ? 'orFreeVlModels' : 'orFreeTextModels';
+    const tsKey = 'orFreeModelsTs';
+
+    if (cachedOpenRouterFreeModels && cachedOpenRouterFreeModels[cacheKey]?.length) {
+      return cachedOpenRouterFreeModels[cacheKey];
+    }
+
+    try {
+      const stored = await chrome.storage.local.get(['orFreeVlModels', 'orFreeTextModels', tsKey]);
+      if (stored[tsKey] && Date.now() - stored[tsKey] < 6 * 3600 * 1000 && stored[cacheKey]?.length) {
+        cachedOpenRouterFreeModels = {
+          orFreeVlModels: stored.orFreeVlModels || ['openrouter/free'],
+          orFreeTextModels: stored.orFreeTextModels || ['openrouter/free']
+        };
+        return cachedOpenRouterFreeModels[cacheKey];
+      }
+
+      const res = await fetch('https://openrouter.ai/api/v1/models');
+      if (res.ok) {
+        const json = await res.json();
+        const all = Array.isArray(json?.data) ? json.data : [];
+
+        const scoreModel = (m) => {
+          const id = (m.id || '').toLowerCase();
+          let s = 0;
+          if (id.includes('qwen')) s += 40;
+          if (id.includes('gemma')) s += 35;
+          if (id.includes('nemotron')) s += 30;
+          if (id.includes('llama')) s += 25;
+          if (id.includes('mistral')) s += 20;
+          if (id.includes('vl')) s += 15;
+          if (id.includes('reasoning')) s -= 5;
+          return s + Math.min(10, Math.floor((m.context_length || 0) / 100000));
+        };
+
+        const freeText = all.filter((m) => {
+          const id = String(m.id || '');
+          const outMods = m.architecture?.output_modalities || ['text'];
+          return id.endsWith(':free') && outMods.includes('text') && !/lyria|whisper|tts/i.test(id);
+        });
+
+        const freeVl = freeText
+          .filter((m) => (m.architecture?.input_modalities || []).includes('image'))
+          .sort((a, b) => scoreModel(b) - scoreModel(a))
+          .map((m) => m.id)
+          .slice(0, 6);
+
+        const freeGeneral = freeText
+          .sort((a, b) => scoreModel(b) - scoreModel(a))
+          .map((m) => m.id)
+          .slice(0, 6);
+
+        if (!freeVl.includes('openrouter/free')) freeVl.push('openrouter/free');
+        if (!freeGeneral.includes('openrouter/free')) freeGeneral.push('openrouter/free');
+
+        cachedOpenRouterFreeModels = {
+          orFreeVlModels: freeVl,
+          orFreeTextModels: freeGeneral
+        };
+        chrome.storage.local.set({
+          orFreeVlModels: freeVl,
+          orFreeTextModels: freeGeneral,
+          [tsKey]: Date.now()
+        });
+        return cachedOpenRouterFreeModels[cacheKey];
+      }
+    } catch (_) {}
+
+    return ['openrouter/free'];
+  }
+
   async function callOpenAICompatProvider(provider, apiKey, promptText) {
     const isGroq = provider === 'groq';
     const endpoint = isGroq
@@ -68,7 +172,7 @@
       : 'https://openrouter.ai/api/v1/chat/completions';
     const models = isGroq
       ? ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant']
-      : ['openrouter/free', 'meta-llama/llama-3.3-70b-instruct:free', 'google/gemma-3-27b-it:free'];
+      : await getOpenRouterFreeModels(false);
 
     const headers = {
       'Content-Type': 'application/json',
@@ -130,9 +234,13 @@
 
       const prompt =
         `Курсы: ${liveRates}. RTX 5050/5060/5070/5080/5090 — настоящие видеокарты 2025-2026.\n` +
-        `Статусы: "1"=Скам/Xeon/аналог i7/i9/фейк-ноут/демпинг, "2"=Честно и адекватная цена, "3"=Честно, но оверпрайс >25%, "4"=Честно указано старьё (RX580/GTX1050/старый Core).\n` +
+        `Строго 4 статуса:\n` +
+        `"1" = Скам/обман (Xeon, аналог i7/i9, подмена модели, фейк-ноут, демпинг).\n` +
+        `"2" = Оптимальная честная сборка/ноутбук (современное железо по адекватной цене, включая честные современные бюджетные модели вроде Core 3 100U / i3-1215U).\n` +
+        `"3" = Высокая цена / оверпрайс (железо современное и честное, но цена завышена >25% от рынка).\n` +
+        `"4" = Устаревшее железо (честно указанные старые/слабые компоненты: Celeron N5095/J4125, Pentium, старый Core 2–9 поколений, RX 580/550, RX Vega, GTX 1050 Ti/960/750 по нормальной цене — НЕ ставь им "2" и НЕ ставь "1"!).\n` +
         `Товары:\n${itemsBlock}\n` +
-        `Верни ТОЛЬКО JSON-массив: [{"id":1,"status":"1","reason":"кратко на русском"}]`;
+        `Верни ТОЛЬКО JSON-массив: [{"id":1,"status":"4","reason":"кратко на русском"}]`;
 
       const raw = await callOpenAICompatProvider(provider, apiKey, prompt);
       const parsed = extractJsonFromText(raw) || [];
@@ -140,9 +248,11 @@
         const found = Array.isArray(parsed)
           ? parsed.find((r) => Number(r.id) === idx + 1) || parsed[idx]
           : null;
+        const reason = found?.reason || 'Всё честно';
+        const code = reconcileStatusWithReason(found ? found.status : '2', reason);
         allOut.push({
-          statusCode: found ? String(found.status || '2') : '2',
-          explanation: found?.reason || 'Всё честно'
+          statusCode: code,
+          explanation: reason
         });
       });
     }
@@ -155,21 +265,22 @@
       `Курсы: ${liveRates}. RTX 5050-5090 — реальные видеокарты.\n` +
       `Проверь товар на скам (Xeon, аналог i7/i9, фейк-ноут, демпинг) и адекватность цены (учитывай фото обложки и результаты DuckDuckGo, если они есть).\n` +
       `Заголовок: ${item.title}\nЦена: ${item.price}\nДанные/OCR/Поиск:\n${(item.specs || '').slice(0, 1800)}\n` +
-      `Статусы: "1"=Скам/демпинг, "2"=Норм, "3"=Оверпрайс, "4"=Старьё.\n` +
+      `Строго 4 статуса:\n` +
+      `"1" = Скам/обман/демпинг;\n` +
+      `"2" = Современное честное железо по адекватной цене;\n` +
+      `"3" = Современное честное железо, но оверпрайс (>25% от рынка);\n` +
+      `"4" = Устаревшее/слабое железо по нормальной цене (Celeron N5095/J4125, старый Core, RX 580, GTX 1050 Ti — если продаётся честно по адекватной цене, ставь СТРОГО "4", а НЕ "2" и НЕ "1"!).\n` +
       `Верни ТОЛЬКО JSON: {"status":"2","reason":"кратко на русском"}`;
 
-    // For OpenRouter single/selected queries with image: use multimodal qwen/qwen3.8-27b (8k TPM -> ideal for single checks!)
+    // For OpenRouter single/selected queries with image: dynamically route through live :free VL models!
     if (provider === 'openrouter' && base64Image) {
-      const visionModels = ['qwen/qwen3.8-27b:free', 'qwen/qwen3.8-27b', 'openrouter/free'];
+      const visionModels = await getOpenRouterFreeModels(true);
       for (const model of visionModels) {
         try {
-          const isVision = model.includes('qwen3.8');
-          const userContent = isVision
-            ? [
-                { type: 'text', text: prompt },
-                { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${base64Image}` } }
-              ]
-            : prompt;
+          const userContent = [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${base64Image}` } }
+          ];
 
           const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
             method: 'POST',
@@ -195,9 +306,10 @@
           const data = await res.json();
           if (res.ok && data?.choices?.[0]?.message?.content) {
             const parsed = extractJsonFromText(data.choices[0].message.content) || {};
+            const reason = parsed.reason || 'Всё честно';
             return {
-              statusCode: String(parsed.status || '2'),
-              explanation: parsed.reason || 'Всё честно'
+              statusCode: reconcileStatusWithReason(parsed.status || '2', reason),
+              explanation: reason
             };
           }
         } catch (_) {}
@@ -206,9 +318,10 @@
 
     const raw = await callOpenAICompatProvider(provider, apiKey, prompt);
     const parsed = extractJsonFromText(raw) || {};
+    const reason = parsed.reason || 'Всё честно';
     return {
-      statusCode: String(parsed.status || '2'),
-      explanation: parsed.reason || 'Всё честно'
+      statusCode: reconcileStatusWithReason(parsed.status || '2', reason),
+      explanation: reason
     };
   }
 
@@ -783,18 +896,22 @@
 * СТРОЖАЙШИЙ ЗАПРЕТ: НИ В КОЕМ СЛУЧАЕ НЕ ПИШИ, ЧТО RTX 5060 ИЛИ RTX 5080 — ЭТО "НЕСУЩЕСТВУЮЩАЯ ВИДЕОКАРТА"! ЭТО РЕАЛЬНО СУЩЕСТВУЮЩИЕ НА РЫНКЕ МОДЕЛИ!
 
 ВНИМАТЕЛЬНО ИЗУЧИ ИЗОБРАЖЕНИЕ КАРТОЧКИ (ТЕКСТ НА ПОСТЕРЕ И БАННЕРЕ):
-1. ВНИМАТЕЛЬНО ВЧИТАЙСЯ ВО ВСЕ НАДПИСИ НА КАРТИНКЕ, ОСОБЕННО ТЕКСТ В СКОБКАХ "(...)", МЕЛКИЙ ШРИФТ ИЛИ ПРИМЕЧАНИЯ!
-2. Если на картинке написано "Intel i7-9700", "Core i7", "i9", а рядом или в скобках написано "(Xeon E5-2673V3)", "(Xeon...)", "(аналог i7)" — ЭТО 100% 🔴 СТАТУС 1 (ОБМАН И ВВЕДЕНИЕ В ОШИБКУ)!
-3. АНОМАЛЬНО НИЗКАЯ ЦЕНА (ДЕМПИНГ-СКАМ): Если топовое железо (RTX 5080, RTX 5070, Ryzen 7 9800X3D) продаётся по аномально низкой цене, не покрывающей 60% оптовой цены деталей (например, RTX 5080 за 250k ₸) — ЭТО 100% 🔴 СТАТУС 1 (🚨 Скам! Аномально низкая демпинговая цена / Риск подмены товара)!
-4. Проверь адекватность цены: Указанная цена: ${item.price}. Сверь с реальной рыночной стоимостью.
+1. Вчитайся во все надписи на картинке, особенно текст в скобках "(...)", мелкий шрифт и примечания!
+2. Проверь адекватность цены (${item.price}) и соответствие железа.
+
+ЧЕТЫРЕ ШКАЛЫ СТАТУСОВ (ОТВЕЧАЙ СТРОГО ЦИФРОЙ "1", "2", "3" ИЛИ "4"):
+🔴 "1" — СКАМ / ОБМАН / ДЕМПИНГ: "i7 (аналог)", скрытый Xeon/LGA2011, подмена модели, фейк-ноутбук (RTX 5090 / 128ГБ за 25к ₽) или демпинг ниже 60% себестоимости.
+🟢 "2" — ОПТИМАЛЬНАЯ СБОРКА: современное честное железо (включая честные современные офисные/бюджетные ноутбуки вроде Core 3 100U / i3-1215U / Ryzen 5) по адекватной рыночной цене.
+🟡 "3" — ВЫСОКАЯ ЦЕНА / ОВЕРПРАЙС: железо современное и указано честно, НО цена заметно завышена от рынка (>25-30%).
+🟣 "4" — УСТАРЕВШЕЕ ЖЕЛЕЗО: детали указаны честно (без обмана), но внутри старое или слабое устаревшее железо (Celeron N5095/J4125, Pentium, старые Core 2–9 поколений, RX 580/550, RX Vega, GTX 1050 Ti/960/750) по нормальной/бюджетной цене. ВАЖНО: если старое железо продаётся честно по нормальной цене — ставь СТРОГО "4" (Устаревшее железо), а НЕ "2" (оптимальная) и НЕ "1" (скам)!
 
 ДАННЫЕ ТОВАРА:
 Заголовок: ${item.title}
 Цена: ${item.price}
 Параметры: ${item.specs}
 
-Верни отформатированный JSON строго вида:
-{ "status": "1", "reason": "Обман: на изображении товара под видом Intel i7-9700 в скобках скрыт старый серверный Xeon E5-2673V3." }
+Верни отформатированный JSON строго вида (status ДОЛЖЕН строго соответствовать твоему выводу в reason!):
+{ "status": "4", "reason": "Честный бюджетный ноутбук на устаревшем процессоре Celeron N5095 по нормальной цене для базовых задач." }
     `.trim();
 
     const parts = [{ text: prompt }];
@@ -831,9 +948,10 @@
 
     try {
       const parsed = JSON.parse(rawText);
+      const reason = parsed.reason || 'Всё честно';
       return {
-        statusCode: String(parsed.status || '2'),
-        explanation: parsed.reason || 'Всё честно'
+        statusCode: reconcileStatusWithReason(parsed.status || '2', reason),
+        explanation: reason
       };
     } catch (e) {
       return { statusCode: '2', explanation: 'Всё честно' };
@@ -1200,18 +1318,20 @@ ${liveRates}
 2. Полностью скрытая модель процессора (написано просто "Мощный ПК", без конкретной модели i5-12400F / Ryzen 5 5600).
 3. АНОМАЛЬНО НИЗКАЯ ЦЕНА (ДЕМПИНГ-СКАМ): Если топовое или среднее современное железо (RTX 5080, RTX 5070, RTX 5060, Ryzen 7 9800X3D, i7-14700F) продаётся по аномально низкой цене, которая не покрывает даже 60% оптовой себестоимости деталей (например, RTX 5080 за 250k ₸ или RTX 5070 за 150k ₸) — ЭТО 100% 🔴 "status": "1" (🚨 Скам! Аномально низкая демпинговая цена / Риск подделки и подмены товара)!
 
-🟢 "status": "2" — 🟢 ЧЕСТНОЕ ОПИСАНИЕ И АДЕКВАТНАЯ ЦЕНА:
-- ПК с современным сбалансированным железом (i7-14700F, Ryzen 5 7500F, Ryzen 7 9800X3D + RTX 5060 / 5070 / 5080) с адекватной наценкой продавца (~60k-70k ₸ за готовую сборку, СЖО водяное охлаждение и 2 года гарантии).
+🟢 "status": "2" — 🟢 ЧЕСТНОЕ ОПИСАНИЕ И АДЕКВАТНАЯ ЦЕНА (ОПТИМАЛЬНАЯ СБОРКА):
+- Современные ПК (i5-12400F, i7-14700F, Ryzen 5 7500F, Ryzen 7 9800X3D + RTX 4060 / 5060 / 5070 / 5080) ИЛИ честные современные бюджетные/офисные ноутбуки (Intel Core 3 100U, i3-1215U, Ryzen 5 5500U/7520U) по адекватной рыночной цене.
 
 🟡 "status": "3" — 🟡 ПРЕВЫШЕНИЕ ЦЕНЫ / ОВЕРПРАЙС:
-- Железо указано честно, НО ЦЕНА СИЛЬНО ЗАВЫШЕНА ОТ РЫНКА (>25-30%), например бюджетный Ryzen 5 5500 + RTX 5060 продают за 710 340 ₸ (+300k ₸ к реальному рынку).
+- Современное железо указано честно, НО ЦЕНА СИЛЬНО ЗАВЫШЕНА ОТ РЫНКА (>25-30%).
 
-🟣 "status": "4" — 🟣 УСТАРЕВШЕЕ ЖЕЛЕЗО / МАЙНИНГ:
-- Детали указаны честно, НО внутри устаревшие видеокарты RX 580, RX 550, GTX 1050 Ti, GTX 960 или процы 2013-2017 годов.
+🟣 "status": "4" — 🟣 УСТАРЕВШЕЕ ЖЕЛЕЗО:
+- Детали указаны честно (без подмены и обмана), НО внутри старое или устаревшее слабое железо: Celeron N5095/J4125, Pentium, старые Core 2–9 поколений (2013–2019), видеокарты RX 580, RX 550, RX Vega, GTX 1050 Ti, GTX 960, GT 730.
+- ВАЖНОЕ ПРАВИЛО: Если старое железо продаётся честно по нормальной/бюджетной цене — это СТРОГО "status": "4" (Устаревшее железо), а НЕ "2" (оптимальная сборка) и НЕ "1" (скам)!
 
+ВАЖНО: Поле "status" ОБЯЗАНО строго совпадать со смыслом поля "reason"! Не путай ID товаров.
 Верни отформатированный массив JSON строго такого вида:
 [
-  { "id": 1, "status": "2", "reason": "Всё честно: мощный ПК на i7-14700F и RTX 5060 за 770 068 ₸ — адекватная цена с учетом 2 лет гарантии и топового процессора." }
+  { "id": 1, "status": "2", "reason": "Всё честно: мощный ПК на i7-14700F и RTX 5060 за 770 068 ₸ — адекватная цена." }
 ]
     `.trim();
 
@@ -1270,9 +1390,10 @@ ${liveRates}
 
     return items.map((item, idx) => {
       const found = parsedResults.find(r => Number(r.id) === Number(item.id)) || parsedResults[idx];
+      const reason = found ? (found.reason || 'Всё честно') : 'Всё честно';
       return {
-        statusCode: found ? String(found.status) : '2',
-        explanation: found ? (found.reason || 'Всё честно') : 'Всё честно'
+        statusCode: reconcileStatusWithReason(found ? found.status : '2', reason),
+        explanation: reason
       };
     });
   }
@@ -1523,13 +1644,13 @@ ${liveRates}
       setupTooltip(badgeContainer);
     } else if (statusCode === '4') {
       badgeContainer.innerHTML = `
-        <div class="anti-scam-badge status-4">
-          <span>🟣 Устаревшие детали</span>
+        <div class="anti-scam-badge status-4 obsolete">
+          <span>🟣 Устаревшее железо</span>
           <span class="info-icon" title="Нажмите для подробностей">❓</span>
         </div>
-        <div class="anti-scam-tooltip">
-          <h4><span>Справка о комплектующих</span><span class="close-btn">&times;</span></h4>
-          <p>${escapeHtml(formattedExp || 'В ПК используются устаревшие компоненты прошлых лет.')}</p>
+        <div class="anti-scam-tooltip tooltip-status-4">
+          <h4><span>Устаревшее железо</span><span class="close-btn">&times;</span></h4>
+          <p>${escapeHtml(formattedExp || 'Характеристики честные, но в устройстве используются устаревшие комплектующие прошлых лет.')}</p>
         </div>
       `;
       setupTooltip(badgeContainer);
